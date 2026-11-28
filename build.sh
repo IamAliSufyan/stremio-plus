@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 NAME="Stremio IMDb"
-VERSION="1.1.2"
+VERSION="1.2.0"
 BUNDLE_ID="io.github.iamalisufyan.stremio-imdb-ratings"
 
 # Find Stremio's icon file (its name differs between Stremio versions).
@@ -32,7 +32,7 @@ osacompile -o "$APP" scripts/launcher.applescript
 
 # 2. Helper files inside the app
 mkdir -p "$APP/Contents/Resources/helper"
-cp server.js mod.js worker-hook.js "$APP/Contents/Resources/helper/"
+cp server.js mod.js downloads.js worker-hook.js "$APP/Contents/Resources/helper/"
 cp scripts/watcher.sh scripts/install-watcher.sh scripts/stremio-icon.sh "$APP/Contents/Resources/"
 chmod +x "$APP/Contents/Resources/"*.sh
 

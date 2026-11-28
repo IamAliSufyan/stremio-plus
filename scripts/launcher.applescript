@@ -1,11 +1,14 @@
 -- Stremio IMDb launcher.
 -- 1. Checks that Stremio 5 is installed; if not, offers the official download page.
 -- 2. Starts the local helper (bundled in this app) with Stremio's own Node.js.
--- 3. Opens Stremio with --webui-url pointing at the helper.
+-- 3. Opens Stremio with --webui-url pointing at the helper, and --server-url
+--    pointing at the streaming server the helper runs (so downloads keep going
+--    after Stremio is closed).
 
 property stremioBundleId : "com.westbridge.stremio5-mac"
 property downloadURL : "https://www.stremio.com/downloads"
 property port : "11480"
+property serverURL : "http://127.0.0.1:11470/"
 
 on run
 	set webui to "http://127.0.0.1:" & port & "/"
@@ -46,13 +49,18 @@ on run
 		display dialog "Could not find Node.js inside Stremio or on this Mac." buttons {"OK"} default button "OK" with title "Stremio IMDb" with icon stop
 		return
 	end if
+	-- Private key for the streaming server's download manager (created once, readable only by this user).
+	set serverKey to do shell script "d=\"$HOME/Library/Application Support/StremioIMDb\"; f=\"$d/server-key\"; " & ¬
+		"[ -s \"$f\" ] || { mkdir -p \"$d\"; ( umask 077; /usr/bin/openssl rand -hex 24 > \"$f\" ); }; cat \"$f\""
+	set stremioBin to stremioPath & "/Contents/MacOS"
 	do shell script "mkdir -p \"$HOME/Library/Logs\"; /usr/sbin/lsof -iTCP:" & port & " -sTCP:LISTEN >/dev/null 2>&1 || { " & ¬
+		"STREMIO_IMDB_SERVER_KEY=" & quoted form of serverKey & " STREMIO_IMDB_STREMIO_DIR=" & quoted form of stremioBin & " " & ¬
 		quoted form of nodeBin & " " & quoted form of helperJs & " --exit-with-stremio >> \"$HOME/Library/Logs/StremioIMDb.log\" 2>&1 < /dev/null & }"
 	do shell script "for i in $(seq 1 50); do /usr/bin/curl -s -o /dev/null " & webui & "__imdb/mod.js && exit 0; sleep 0.1; done; exit 0"
 
 	-- Already running with the mod: bring it forward.
 	try
-		do shell script "/usr/bin/pgrep -f -- '--webui-url=" & webui & "'"
+		do shell script "/usr/bin/pgrep -f -- '--server-url=" & serverURL & "'"
 		tell application id stremioBundleId to activate
 		return
 	end try
@@ -68,9 +76,16 @@ on run
 		if application id stremioBundleId is running then
 			do shell script "/usr/bin/pkill -x Stremio; sleep 1; /usr/bin/pkill -9 -x Stremio || true"
 		end if
+		-- Wait until Stremio's own streaming server has stopped, so the helper's one takes over.
+		do shell script "for i in $(seq 1 40); do /bin/ps -axo ppid=,command= | /usr/bin/awk '/MacOS\\/server\\.js/ {print $1}' | " & ¬
+			"while read p; do /bin/ps -o comm= -p \"$p\"; done | /usr/bin/grep -q 'MacOS/Stremio$' || exit 0; sleep 0.25; done; exit 0"
 	end if
 
-	do shell script "open -a " & quoted form of stremioPath & " --args --webui-url=" & webui
+	-- Wait for the streaming server the helper runs (Stremio's own one stops when Stremio quits).
+	do shell script "for i in $(seq 1 60); do /usr/bin/curl -s -o /dev/null " & serverURL & " && exit 0; sleep 0.25; done; exit 0"
+
+	do shell script "open -a " & quoted form of stremioPath & " --args --webui-url=" & webui & ¬
+		" --server-url=" & serverURL & " --server-ipc-key=" & quoted form of serverKey
 end run
 
 on findStremio()

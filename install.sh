@@ -9,14 +9,23 @@ APP_NAME="Stremio IMDb.app"
 stop_helper() { pkill -f "helper/server.js --exit-with-stremio" 2>/dev/null || true; pkill -f "StremioIMDb/server.js" 2>/dev/null || true; }
 
 # Remove files from older versions of this project.
-cleanup_old() { rm -rf "$HOME/Applications/$APP_NAME" "$HOME/Library/Application Support/StremioIMDb"; }
+cleanup_old() {
+  rm -rf "$HOME/Applications/$APP_NAME"
+  local old="$HOME/Library/Application Support/StremioIMDb"   # now also holds the server key: remove only old helper files
+  rm -f "$old/server.js" "$old/mod.js" "$old/worker-hook.js"
+}
 
 if [[ "${1:-}" == "--uninstall" ]]; then
   bash scripts/install-watcher.sh --remove
   bash scripts/stremio-icon.sh remove
   stop_helper
   cleanup_old
-  rm -rf "/Applications/$APP_NAME" "$HOME/Library/Logs/StremioIMDb.log"
+  rm -rf "/Applications/$APP_NAME" "$HOME/Library/Logs/StremioIMDb.log" "$HOME/Library/Logs/StremioIMDb-server.log" \
+    "$HOME/Library/Application Support/StremioIMDb"
+  # Point Stremio's downloads folder back to its own location (downloaded files stay in ~/Movies).
+  DL="$HOME/Library/Application Support/stremio-server/downloads"
+  if [[ -L "$DL" ]]; then rm "$DL"; mkdir -p "$DL"; fi
+  echo "Downloaded videos were kept in ~/Movies/Stremio Downloads."
   echo "Removed Stremio IMDb."
   exit 0
 fi

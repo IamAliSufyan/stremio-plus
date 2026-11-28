@@ -1,6 +1,6 @@
 # Stremio IMDb Ratings: rating badges and sort by IMDb in Stremio Discover (macOS)
 
-**See the IMDb rating on every poster in Stremio, and sort any catalog or genre by rating in one click.** A free mod for the Stremio 5 desktop app on macOS.
+**See the IMDb rating on every poster in Stremio, sort any catalog or genre by rating in one click, and download videos with a built-in download manager.** A free mod for the Stremio 5 desktop app on macOS.
 
 ![platform](https://img.shields.io/badge/platform-macOS-lightgrey) ![stremio](https://img.shields.io/badge/Stremio-5.x-7b5bf5) ![license](https://img.shields.io/badge/license-MIT-green)
 
@@ -15,6 +15,8 @@
 
 - **★ IMDb rating on every poster:** Board (home), Discover, Library and Search, for movies and series.
 - **★ Sort by IMDb** button next to Discover's filters, highest rated first. Click again for Stremio's normal order.
+- **Download button in the player.** One click in the player's bottom bar starts the download, with no browser tab. Stremio's own **Download video** menu item does the same.
+- **Downloads manager inside Stremio.** A ⬇ button in the top bar opens your downloads with progress, speed and time left, plus pause, resume, cancel, Play and Show in Finder. **Downloads keep going after you close Stremio.** Files are saved in `~/Movies/Stremio Downloads`.
 - **Works from the normal Stremio icon.** After setup, open Stremio as usual (Dock, Launchpad, Spotlight) and the mod loads by itself.
 - **You can tell it's modded.** While the mod is installed, Stremio shows the Stremio IMDb icon (Stremio's icon with an IMDb badge) in the Dock and Finder.
 - **Safe and easy to undo.** Stremio's code and signature are never modified (the icon is a standard Finder custom icon), and ratings come from data Stremio already loads. No API keys, no accounts, nothing sent anywhere.
@@ -52,6 +54,7 @@ After the first launch you don't need the Stremio IMDb icon any more: **open Str
 1. Open Stremio. Posters on the Board, Discover, Library and Search show their IMDb rating in the top-right corner.
 2. In **Discover**, click **★ Sort by IMDb** to see the highest-rated titles first. Pick a genre to get, for example, the top-rated comedies.
 3. Click it again to go back to Stremio's normal order. Your choice is remembered.
+4. To download a video, play it and click the **⬇** button in the player's bottom bar. Click **⬇** in the top bar to see your downloads. You can close Stremio: the download carries on in the background, and you'll find the file in `~/Movies/Stremio Downloads`.
 
 Stremio loads Discover in pages, so sorting covers the titles loaded so far, and new ones are sorted in as you scroll. Titles without an IMDb rating (for example, unreleased ones) have no badge and go to the end.
 
@@ -101,7 +104,8 @@ Uninstalling also puts Stremio's original icon back. Stremio's code was never mo
 
 - **No badges:** quit Stremio and open **Stremio IMDb** from Applications once. If Stremio was already open, it restarts it with the mod.
 - **Logged out:** this is expected the first time. Use the **Sign in** button.
-- **Helper log:** `~/Library/Logs/StremioIMDb.log`
+- **Helper log:** `~/Library/Logs/StremioIMDb.log` (streaming server: `~/Library/Logs/StremioIMDb-server.log`)
+- **"Downloads aren't available right now":** quit Stremio and open it again, so it starts with the mod's streaming server.
 - **After a Stremio redesign:** the selectors in `mod.js` may need updating. Issues and pull requests are welcome.
 
 ## Limitations
@@ -119,7 +123,8 @@ Stremio 5 for macOS is a native shell that shows the official web UI from `web.s
   - `worker-hook.js` is added to the start of Stremio's `worker.js`. It reads `imdbRating` from the catalog responses Stremio already fetches and passes it to the page with a `BroadcastChannel`.
 - The **Stremio IMDb** app (an AppleScript launcher built by `build.sh` from `scripts/launcher.applescript`) checks that Stremio 5 is installed, starts the helper with Stremio's own Node.js, and opens Stremio with `--webui-url=http://127.0.0.1:11480/`.
 - A LaunchAgent (`scripts/watcher.sh`) checks once a second whether Stremio is running without the mod and, if so, reopens it with the mod. It isn't installed when the app runs straight from the DMG.
-- The helper shuts itself down about a minute after Stremio is closed.
+- **Downloads:** Stremio's streaming server (`server.js` inside Stremio, which has a built-in download manager) is started by the helper instead of by Stremio, and Stremio is opened with `--server-url` pointing at it. So the server, and your downloads, keep running after Stremio closes. `downloads.js` adds the player button and the Downloads panel. `worker-hook.js` passes it the download link Stremio computes for the stream playing now, so every stream type Stremio can download works.
+- The helper shuts itself down about a minute after Stremio is closed, once no download is running.
 - `scripts/stremio-icon.sh` sets the Stremio IMDb icon on Stremio as a Finder custom icon (the same as pasting one in **Get Info**). It leaves a custom icon you set yourself alone, and it runs again after Stremio updates, since an update resets the icon.
 - The app icon is generated at build time from your installed Stremio icon (`scripts/make-icon.swift`). No Stremio artwork is stored in this repo.
 
@@ -128,6 +133,7 @@ Stremio 5 for macOS is a native shell that shows the official web UI from `web.s
 - The helper listens only on `127.0.0.1`, so other devices on your network can't reach it.
 - It sends no data anywhere. It only fetches the public Stremio web UI from `web.stremio.com`.
 - No accounts, tokens or API keys are used or stored. Ratings are cached in the app's local storage.
+- The streaming server's download manager is protected by a random key that's created on your Mac and readable only by your user (`~/Library/Application Support/StremioIMDb/server-key`). The page reaches it only through the helper, which accepts requests only from the Stremio page.
 - The code is short and has no dependencies. Please read it before running it.
 
 ## Screenshots and demo video

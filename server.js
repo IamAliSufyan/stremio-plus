@@ -1,18 +1,32 @@
 // Local helper: serves the official Stremio web UI (web.stremio.com) with the
 // IMDb mod injected. Stremio is started with --webui-url pointing here.
+// It also runs Stremio's own streaming server (Stremio is started with
+// --server-url), so downloads keep going after Stremio is closed.
 // Uses only Node's built-in modules so it runs on the Node.js bundled with
 // Stremio (v16), with no separate Node install needed.
 const http = require('http');
 const https = require('https');
 const fs = require('fs');
 const path = require('path');
-const { execFile } = require('child_process');
+const net = require('net');
+const os = require('os');
+const { execFile, spawn } = require('child_process');
 
 const PORT = Number(process.env.PORT) || 11480;
 const UPSTREAM_HOST = 'web.stremio.com';
 const MOD_JS = path.join(__dirname, 'mod.js');
+const DOWNLOADS_JS = path.join(__dirname, 'downloads.js');
 const WORKER_HOOK = fs.readFileSync(path.join(__dirname, 'worker-hook.js'), 'utf8');
 const WATCH_STREMIO = process.argv.includes('--exit-with-stremio');
+
+// Streaming server (Stremio's own server.js, run with Stremio's Node.js).
+const STREAM_PORT = 11470;
+const SERVER_KEY = process.env.STREMIO_IMDB_SERVER_KEY || '';      // secret path prefix for its download manager
+const STREMIO_BIN = process.env.STREMIO_IMDB_STREMIO_DIR || '';    // .../Stremio.app/Contents/MacOS
+const LOG_DIR = path.join(os.homedir(), 'Library/Logs');
+// The streaming server saves downloads in its own folder; point that at ~/Movies.
+const SERVER_DOWNLOADS = path.join(os.homedir(), 'Library/Application Support/stremio-server/downloads');
+const DOWNLOADS_DIR = path.join(os.homedir(), 'Movies/Stremio Downloads');
 
 function fetchUpstream(pathAndQuery, userAgent) {
   return new Promise((resolve, reject) => {
@@ -41,8 +55,9 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/__imdb/mod.js') {
       console.log(new Date().toISOString(), 'mod.js loaded');
       res.writeHead(200, { 'content-type': 'application/javascript', 'cache-control': 'no-store' });
-      return res.end(fs.readFileSync(MOD_JS));
+      return res.end(fs.readFileSync(MOD_JS) + '\n' + fs.readFileSync(DOWNLOADS_JS));
     }
+    if (url.pathname.startsWith('/__imdb/downloads/')) return handleDownloads(req, res, url);
     // No service worker: it would cache the UI and keep stale copies around.
     if (/service-worker\.js$|\/sw\.js$/.test(url.pathname)) {
       res.writeHead(404);
@@ -74,14 +89,165 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+// ---- Downloads -------------------------------------------------------------
+
+function sendJson(res, status, body) {
+  res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+  res.end(JSON.stringify(body));
+}
+
+// Calls the streaming server's built-in download manager.
+function downloader(op, query) {
+  return new Promise((resolve, reject) => {
+    const qs = new URLSearchParams(query || {}).toString();
+    const req = http.get({ host: '127.0.0.1', port: STREAM_PORT,
+      path: `/${encodeURIComponent(SERVER_KEY)}/downloader/${op}${qs ? '?' + qs : ''}` }, (r) => {
+      readBody(r).then((text) => {
+        let body;
+        try { body = JSON.parse(text); } catch (e) { return reject(new Error('streaming server not ready')); }
+        if (r.statusCode !== 200) return reject(new Error((body.error && body.error.message) || 'download error'));
+        resolve(body);
+      }, reject);
+    });
+    req.on('error', () => reject(new Error('streaming server not ready')));
+    req.setTimeout(10000, () => req.destroy(new Error('streaming server timeout')));
+  });
+}
+
+function downloadsDir() {
+  try { return fs.realpathSync(SERVER_DOWNLOADS); } catch (e) { return SERVER_DOWNLOADS; }
+}
+
+async function filePathFor(id) {
+  const item = await downloader('get', { id });
+  if (!item.fileName) throw new Error('file not created yet');
+  return path.join(downloadsDir(), path.basename(item.fileName));
+}
+
+async function handleDownloads(req, res, url) {
+  // Only the Stremio page may use this (a custom header can't be sent cross-site without CORS approval).
+  if (req.headers['x-imdbmod'] !== '1') return sendJson(res, 403, { error: 'forbidden' });
+  if (!SERVER_KEY) return sendJson(res, 503, { error: 'Downloads need Stremio to be opened with Stremio IMDb.' });
+  const op = url.pathname.slice('/__imdb/downloads/'.length);
+  const id = url.searchParams.get('id') || '';
+  try {
+    if (op === 'list') return sendJson(res, 200, { dir: downloadsDir(), items: await downloader('getAll') });
+    if (req.method !== 'POST') return sendJson(res, 405, { error: 'POST required' });
+    if (op === 'add') {
+      const target = url.searchParams.get('url') || '';
+      if (!/^https?:\/\//.test(target)) return sendJson(res, 400, { error: 'This stream can\'t be downloaded.' });
+      return sendJson(res, 200, await downloader('add', { url: target }));
+    }
+    if (op === 'pause' || op === 'resume' || op === 'remove') return sendJson(res, 200, await downloader(op, { id }));
+    if (op === 'reveal' || op === 'open') {
+      const file = await filePathFor(id);
+      execFile('/usr/bin/open', op === 'reveal' ? ['-R', file] : [file]);
+      return sendJson(res, 200, { success: true });
+    }
+    if (op === 'folder') {
+      execFile('/usr/bin/open', [downloadsDir()]);
+      return sendJson(res, 200, { success: true });
+    }
+    sendJson(res, 404, { error: 'unknown action' });
+  } catch (err) {
+    sendJson(res, 502, { error: err.message });
+  }
+}
+
+// Put downloads in ~/Movies/Stremio Downloads (only if the server's own folder is empty).
+function setUpDownloadsFolder() {
+  try {
+    fs.mkdirSync(DOWNLOADS_DIR, { recursive: true });
+    const st = fs.lstatSync(SERVER_DOWNLOADS, { throwIfNoEntry: false });
+    if (st && st.isSymbolicLink()) return;
+    if (st && st.isDirectory()) {
+      if (fs.readdirSync(SERVER_DOWNLOADS).some((f) => f !== '.DS_Store')) return;   // has files: leave it
+      fs.rmSync(SERVER_DOWNLOADS, { recursive: true });
+    }
+    fs.mkdirSync(path.dirname(SERVER_DOWNLOADS), { recursive: true });
+    fs.symlinkSync(DOWNLOADS_DIR, SERVER_DOWNLOADS);
+  } catch (err) {
+    console.error('downloads folder:', err.message);
+  }
+}
+
+function isListening(port) {
+  return new Promise((resolve) => {
+    const socket = net.connect(port, '127.0.0.1');
+    socket.once('connect', () => { socket.destroy(); resolve(true); });
+    socket.once('error', () => resolve(false));
+  });
+}
+
+// The process listening on the streaming port, if it's a Stremio streaming
+// server left over from an earlier helper (its parent is gone, so it isn't Stremio's own).
+function orphanServerPid() {
+  return new Promise((resolve) => {
+    execFile('/usr/sbin/lsof', ['-t', `-iTCP:${STREAM_PORT}`, '-sTCP:LISTEN'], (err, out) => {
+      const pid = Number(String(out).trim().split('\n')[0]);
+      if (!pid) return resolve(0);
+      execFile('/bin/ps', ['-o', 'ppid=,command=', '-p', String(pid)], (e, info) => {
+        resolve(/^\s*1\s.*Stremio\.app\/Contents\/MacOS\/server\.js/.test(String(info)) ? pid : 0);
+      });
+    });
+  });
+}
+
+// Keep the streaming server running (started here, so it outlives Stremio).
+let streamServer = null;
+let stopping = false;
+async function superviseStreamServer() {
+  if (stopping || streamServer || !SERVER_KEY || !STREMIO_BIN) return;
+  if (await isListening(STREAM_PORT)) {
+    // A leftover server with a different key: replace it so downloads work.
+    const works = await downloader('getAll').then(() => true, () => false);
+    const orphan = works ? 0 : await orphanServerPid();
+    if (orphan) process.kill(orphan, 'SIGTERM');
+    return;
+  }
+  const log = fs.openSync(path.join(LOG_DIR, 'StremioIMDb-server.log'), 'a');
+  streamServer = spawn(path.join(STREMIO_BIN, 'node'), [path.join(STREMIO_BIN, 'server.js')], {
+    cwd: '/', stdio: ['ignore', log, log],
+    env: { ...process.env, NO_CORS: '1', SERVER_IPC_KEY: SERVER_KEY, STREMIO_IMDB_SERVER_KEY: '' },
+  });
+  fs.closeSync(log);
+  console.log(new Date().toISOString(), 'streaming server started, pid', streamServer.pid);
+  streamServer.on('exit', (code) => {
+    console.log(new Date().toISOString(), 'streaming server exited', code);
+    streamServer = null;
+  });
+}
+if (SERVER_KEY && STREMIO_BIN) {
+  setUpDownloadsFolder();
+  superviseStreamServer();
+  setInterval(superviseStreamServer, 3000);
+}
+
+// Stops the streaming server we run (or one left over from an earlier helper).
+function stopStreamServer() {
+  stopping = true;
+  return new Promise((resolve) => {
+    if (streamServer) { streamServer.once('exit', resolve); streamServer.kill('SIGTERM'); setTimeout(resolve, 5000); return; }
+    orphanServerPid().then((pid) => { if (pid) process.kill(pid, 'SIGTERM'); resolve(); });
+  });
+}
+
+function activeDownloads() {
+  if (!SERVER_KEY) return Promise.resolve(false);
+  return downloader('getAll').then((items) => items.some((d) => d.status === 'running'), () => false);
+}
+
 server.listen(PORT, '127.0.0.1', () => console.log(`Stremio IMDb helper on http://127.0.0.1:${PORT}/`));
 
-// Quit once Stremio has been closed (checked every 10s, after a 60s grace period).
+// Quit once Stremio has been closed and no download is running
+// (checked every 10s, after a 60s grace period).
 if (WATCH_STREMIO) {
   setTimeout(() => {
     setInterval(() => {
-      execFile('/usr/bin/pgrep', ['-x', 'Stremio'], (err) => {
-        if (err) process.exit(0);
+      execFile('/usr/bin/pgrep', ['-x', 'Stremio'], async (err) => {
+        if (!err || await activeDownloads()) return;
+        await stopStreamServer();
+        process.exit(0);
       });
     }, 10000);
   }, 60000);
