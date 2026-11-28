@@ -1,0 +1,96 @@
+# Stremio IMDb Ratings: rating badges and sort by IMDb in Stremio Discover (macOS)
+
+A small, free mod for the **Stremio 5 desktop app on macOS**. It adds **IMDb rating badges** to every poster in the **Discover** tab and a **"Sort by IMDb"** button, so you can find the best-rated movies and series in any catalog or genre.
+
+It extends Stremio's own Discover screen. It isn't a separate catalog addon, and it doesn't change the Stremio app file.
+
+![platform](https://img.shields.io/badge/platform-macOS-lightgrey) ![stremio](https://img.shields.io/badge/Stremio-5.x-7b5bf5) ![license](https://img.shields.io/badge/license-MIT-green)
+
+---
+
+## Features
+
+- **IMDb rating badge on posters.** A yellow ★ 8.4 badge on each poster in Discover: Popular, New, Featured, every genre, movies and series.
+- **Sort by IMDb rating.** A ★ Sort by IMDb button next to Discover's Type / Catalog / Genre filters reorders titles from highest to lowest rating. Click again to return to Stremio's normal order. Your choice is remembered.
+- **Uses Stremio's own data.** Ratings come from the catalog responses Stremio already loads (Cinemeta's `imdbRating`). No IMDb scraping, no API keys, no extra downloads.
+- **Doesn't touch the Stremio app.** The app's code signature stays intact, and Stremio updates don't remove the mod.
+- **Easy to undo.** Open Stremio the normal way to get the original, or uninstall with one command.
+
+## Who this is for
+
+- **Stremio users on Mac** who want to see IMDb ratings while browsing Discover, without opening each title.
+- **Anyone hunting for top-rated movies or shows** in a genre ("best thrillers", "highest rated sci-fi series") inside Stremio.
+- **Tinkerers** who want a simple, readable example of extending the Stremio 5 web UI with a user script.
+
+## Requirements
+
+- macOS with **Stremio 5** installed in `/Applications` (tested with 5.1.25)
+- **Node.js 18 or newer** (`brew install node`)
+
+## Install
+
+```bash
+git clone https://github.com/IamAliSufyan/stremio-imdb-ratings.git
+cd stremio-imdb-ratings
+./install.sh
+```
+
+This puts a **Stremio IMDb** launcher in `~/Applications`. Drag it to your Dock and use it instead of the normal Stremio icon.
+
+The first time, sign in to your Stremio account inside the modded app. It runs from a local address, so its login is stored separately from the normal app. Your library and addons sync from your account as usual.
+
+## Usage
+
+1. Open **Stremio IMDb**.
+2. Go to **Discover**. Posters now show IMDb ratings.
+3. Click **★ Sort by IMDb** to see the highest-rated titles first. Pick a genre to get, for example, the top-rated comedies.
+
+Stremio loads Discover in pages. Sorting applies to the titles loaded so far, and newly loaded titles are sorted in as you scroll. Titles without an IMDb rating (for example, unreleased ones) have no badge and go to the end.
+
+## How it works
+
+Stremio 5 for macOS is a native shell that shows the official web UI from `web.stremio.com`, and it supports a `--webui-url` launch option.
+
+- `server.js` is a tiny local helper on `127.0.0.1:11480`. It serves the official web UI unchanged, plus two scripts:
+  - `mod.js` is added to the page and draws the badges and the sort button. Sorting uses CSS `order`, so Stremio's own React DOM is not rearranged.
+  - `worker-hook.js` is added to the start of Stremio's `worker.js`. It reads `imdbRating` from the catalog responses Stremio already fetches and passes it to the page with a `BroadcastChannel`.
+- The **Stremio IMDb** launcher (an AppleScript app made by `install.sh`) starts the helper and opens Stremio with `--webui-url=http://127.0.0.1:11480/`.
+- The helper shuts itself down about a minute after Stremio is closed.
+
+## Privacy and security
+
+- The helper listens only on `127.0.0.1`, so other devices on your network can't reach it.
+- It sends no data anywhere. It only fetches the public Stremio web UI from `web.stremio.com`.
+- No accounts, tokens or API keys are used or stored. Ratings are cached in the app's local storage.
+- The code is short and dependency-free. Please read it before running it.
+
+## Uninstall
+
+```bash
+./install.sh --uninstall
+```
+
+This removes the launcher and the helper files. Stremio itself is never modified.
+
+## Troubleshooting
+
+- **No badges:** make sure you opened **Stremio IMDb**, not Stremio. If Stremio was already open, the launcher restarts it.
+- **Helper log:** `~/Library/Application Support/StremioIMDb/helper.log`
+- **After a Stremio web UI redesign:** the CSS selectors in `mod.js` may need updating. Issues and PRs are welcome.
+
+## Limitations
+
+- **macOS only** for now. The scripts would work on Windows or Linux Stremio 5 if launched with `--webui-url`, but there's no launcher for those yet.
+- Works with any catalog addon that includes `imdbRating` in its responses. Most Cinemeta-based catalogs do.
+
+## Disclaimer
+
+Not affiliated with, endorsed by, or connected to Stremio or IMDb. "Stremio" and "IMDb" are trademarks of their respective owners. This project doesn't provide, host or link to any media content.
+
+## License
+
+[MIT](LICENSE)
+
+---
+
+**Keywords:** Stremio IMDb ratings, Stremio sort by rating, Stremio Discover mod, Stremio macOS, Stremio 5 plugin, Stremio userscript, IMDb rating overlay, top rated movies Stremio, Stremio poster ratings, Cinemeta imdbRating
