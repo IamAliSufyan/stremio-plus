@@ -12,7 +12,7 @@ stop_helper() { pkill -f "helper/server.js --exit-with-stremio" 2>/dev/null || t
 # Remove files from older versions of this project.
 cleanup_old() {
   rm -rf "$HOME/Applications/$APP_NAME" "$HOME/Applications/$OLD_APP_NAME" "/Applications/$OLD_APP_NAME"
-  local old="$HOME/Library/Application Support/StremioIMDb"   # now also holds the server key: remove only old helper files
+  local old="$HOME/Library/Application Support/StremioIMDb"   # settings before 1.6.0: the launcher moves the rest to StremioPlus
   rm -f "$old/server.js" "$old/mod.js" "$old/worker-hook.js"
 }
 
@@ -21,8 +21,9 @@ if [[ "${1:-}" == "--uninstall" ]]; then
   bash scripts/stremio-icon.sh remove
   stop_helper
   cleanup_old
-  rm -rf "/Applications/$APP_NAME" "$HOME/Library/Logs/StremioIMDb.log" "$HOME/Library/Logs/StremioIMDb-server.log" \
-    "$HOME/Library/Application Support/StremioIMDb"
+  rm -rf "/Applications/$APP_NAME" "$HOME/Library/Logs/StremioPlus.log" "$HOME/Library/Logs/StremioPlus-server.log" \
+    "$HOME/Library/Application Support/StremioPlus" \
+    "$HOME/Library/Logs/StremioIMDb.log" "$HOME/Library/Logs/StremioIMDb-server.log" "$HOME/Library/Application Support/StremioIMDb"
   # Point Stremio's downloads folder back to its own location (downloaded files stay in the folder the user chose).
   DL="$HOME/Library/Application Support/stremio-server/downloads"
   if [[ -L "$DL" ]]; then rm "$DL"; mkdir -p "$DL"; fi

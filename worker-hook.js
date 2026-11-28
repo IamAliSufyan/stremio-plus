@@ -3,6 +3,7 @@
 // the player's current download link (see downloads.js).
 (function () {
   var channel = new BroadcastChannel('imdb-mod');
+  var infoChannel = new BroadcastChannel('imdb-mod-info');
   var originalFetch = self.fetch;
   self.fetch = function () {
     var promise = originalFetch.apply(this, arguments);
@@ -11,10 +12,16 @@
       response.clone().json().then(function (body) {
         var items = body.metas || (body.meta ? [body.meta] : []);
         var ratings = {};
+        var info = {};                              // id -> [genres, year], for the Library filters
         items.forEach(function (m) {
-          if (m && m.id && m.imdbRating) ratings[m.id] = m.imdbRating;
+          if (!m || !m.id) return;
+          if (m.imdbRating) ratings[m.id] = m.imdbRating;
+          var genres = Array.isArray(m.genres) ? m.genres : Array.isArray(m.genre) ? m.genre : [];
+          var year = parseInt(m.year || m.releaseInfo, 10);
+          if (genres.length || year) info[m.id] = [genres.slice(0, 6), year || 0];
         });
         channel.postMessage(ratings);
+        infoChannel.postMessage(info);
       }).catch(function () {});
     }).catch(function () {});
     return promise;

@@ -38,6 +38,15 @@ on run
 		"if [ -d \"$old\" ] && [ \"${me%/}\" != \"$old\" ]; then t=\"$HOME/.Trash/Stremio IMDb.app\"; " & ¬
 		"[ -e \"$t\" ] && t=\"$HOME/.Trash/Stremio IMDb $(date +%s).app\"; mv \"$old\" \"$t\"; fi; true"
 
+	-- Before 1.6.0 settings and logs were named "StremioIMDb": move them to the new names,
+	-- keeping whichever copy of a file is newer (an older helper may still be running).
+	do shell script "o=\"$HOME/Library/Application Support/StremioIMDb\"; n=\"$HOME/Library/Application Support/StremioPlus\"; " & ¬
+		"if [ -d \"$o\" ]; then mkdir -p \"$n\"; rm -f \"$o/server.js\" \"$o/mod.js\" \"$o/worker-hook.js\"; " & ¬
+		"for f in \"$o\"/* \"$o\"/.[!.]*; do [ -e \"$f\" ] || continue; b=$(basename \"$f\"); " & ¬
+		"if [ ! -e \"$n/$b\" ] || [ \"$f\" -nt \"$n/$b\" ]; then mv -f \"$f\" \"$n/$b\"; fi; done; rm -rf \"$o\"; fi; " & ¬
+		"L=\"$HOME/Library/Logs\"; for x in '' -server; do [ -f \"$L/StremioIMDb$x.log\" ] && [ ! -e \"$L/StremioPlus$x.log\" ] && " & ¬
+		"mv \"$L/StremioIMDb$x.log\" \"$L/StremioPlus$x.log\"; done; true"
+
 	-- Make sure the background watcher is installed, so opening Stremio directly
 	-- also loads the mod (skipped when running from the DMG).
 	set resourcesDir to (POSIX path of (path to me)) & "Contents/Resources/"
@@ -55,12 +64,12 @@ on run
 		return
 	end if
 	-- Private key for the streaming server's download manager (created once, readable only by this user).
-	set serverKey to do shell script "d=\"$HOME/Library/Application Support/StremioIMDb\"; f=\"$d/server-key\"; " & ¬
+	set serverKey to do shell script "d=\"$HOME/Library/Application Support/StremioPlus\"; f=\"$d/server-key\"; " & ¬
 		"[ -s \"$f\" ] || { mkdir -p \"$d\"; ( umask 077; /usr/bin/openssl rand -hex 24 > \"$f\" ); }; cat \"$f\""
 	set stremioBin to stremioPath & "/Contents/MacOS"
 	do shell script "mkdir -p \"$HOME/Library/Logs\"; /usr/sbin/lsof -iTCP:" & port & " -sTCP:LISTEN >/dev/null 2>&1 || { " & ¬
 		"STREMIO_IMDB_SERVER_KEY=" & quoted form of serverKey & " STREMIO_IMDB_STREMIO_DIR=" & quoted form of stremioBin & " " & ¬
-		quoted form of nodeBin & " " & quoted form of helperJs & " --exit-with-stremio >> \"$HOME/Library/Logs/StremioIMDb.log\" 2>&1 < /dev/null & }"
+		quoted form of nodeBin & " " & quoted form of helperJs & " --exit-with-stremio >> \"$HOME/Library/Logs/StremioPlus.log\" 2>&1 < /dev/null & }"
 	do shell script "for i in $(seq 1 50); do /usr/bin/curl -s -o /dev/null " & webui & "__imdb/mod.js && exit 0; sleep 0.1; done; exit 0"
 
 	-- Already running with the mod: bring it forward.

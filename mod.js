@@ -23,6 +23,26 @@
     }, 1000);
   }
 
+  // Genres and year per title, for the Library filters (from Stremio's own responses,
+  // or looked up on Cinemeta for Library titles that weren't seen yet).
+  var INFO_KEY = 'imdbmod.info';
+  var info = {};
+  try { info = JSON.parse(localStorage.getItem(INFO_KEY)) || {}; } catch (e) {}
+  var infoTimer;
+  function saveInfo() {
+    clearTimeout(infoTimer);
+    infoTimer = setTimeout(function () {
+      var ids = Object.keys(info);
+      ids.slice(0, Math.max(0, ids.length - MAX_SAVED)).forEach(function (id) { delete info[id]; });
+      try { localStorage.setItem(INFO_KEY, JSON.stringify(info)); } catch (e) {}
+    }, 1000);
+  }
+  new BroadcastChannel('imdb-mod-info').onmessage = function (event) {
+    Object.assign(info, event.data);
+    saveInfo();
+    schedule();
+  };
+
   new BroadcastChannel('imdb-mod').onmessage = function (event) {
     Object.assign(ratings, event.data);
     saveRatings();
@@ -37,15 +57,118 @@
     '  padding: 0.25rem 0.4rem; border-radius: 0.35rem; box-shadow: 0 1px 4px rgba(0,0,0,.5); }',
     '.imdbmod-sort { display: flex; align-items: center; gap: 0.5rem; height: 3rem; padding: 0 1.25rem;',
     '  border-radius: 3rem; cursor: pointer; user-select: none; white-space: nowrap; font-weight: 500;',
+    '  flex: none; margin-left: 1.5rem;',   // same spacing as Stremio's own dropdowns; never squeezed
+    // Narrow windows: icons only (the label is in the tooltip), so nothing gets cut off.
+    '@media (max-width: 1200px) { [class*="selectable-inputs-"] > .imdbmod-sort { padding: 0 1rem; } [class*="selectable-inputs-"] > .imdbmod-sort .imdbmod-label { display: none; } }',
     '  color: rgba(255,255,255,.9); background: rgba(255,255,255,.05); border: 2px solid transparent; }',
     '.imdbmod-sort:hover, .imdbmod-sort:focus { background: rgba(255,255,255,.12); outline: none; }',
     '.imdbmod-sort.on { background: #f5c518; color: #000; }',
     '.imdbmod-watched svg { width: 1.2rem; height: 1.2rem; flex: none; }',
-    '.imdbmod-watched.on { background: var(--accent-color, #7b5bf5); color: #fff; }'
+    '.imdbmod-watched.on { background: var(--accent-color, #7b5bf5); color: #fff; }',
+    '.imdbmod-libbar { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.5rem; margin-left: 1.5rem; }',
+    '.imdbmod-libbar .imdbmod-sort { margin-left: 0; }',
+    '.imdbmod-select { height: 3rem; padding: 0 2.5rem 0 1.25rem; border: 0; border-radius: 3rem; cursor: pointer; font: inherit; font-weight: 500;',
+    '  color: rgba(255,255,255,.9); background: rgba(255,255,255,.05) url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 512 512%27%3E%3Cpath fill=%27%23fff%27 d=%27m91.7 213.8 145.4 169.6a25 25 0 0 0 37.8 0l145.4-169.6A25 25 0 0 0 401.4 172H110.6a25 25 0 0 0-18.9 41.8%27/%3E%3C/svg%3E") no-repeat right 1.1rem center / .8rem;',
+    '  -webkit-appearance: none; appearance: none; outline: none; }',
+    '.imdbmod-select:hover, .imdbmod-select:focus-visible { background-color: rgba(255,255,255,.12); }',
+    '.imdbmod-select.on { background-color: var(--accent-color, #7b5bf5); color: #fff; }',
+    '.imdbmod-select option { background: #1e1d33; color: #fff; }'
   ].join('\n');
   document.documentElement.appendChild(style);
 
   function isDiscover() { return /^#\/discover/.test(location.hash); }
+  function isLibrary() { return /^#\/library/.test(location.hash); }
+
+  // ---- Library: filter by genre, year and IMDb rating; sort by IMDb rating --------
+  var LIB_KEY = 'imdbmod.libraryFilter';
+  var libFilter = { genre: '', years: '', min: 0, sort: false };
+  try { Object.assign(libFilter, JSON.parse(localStorage.getItem(LIB_KEY)) || {}); } catch (e) {}
+  var YEARS = [['', 'All years'], ['2020', '2020s'], ['2010', '2010s'], ['2000', '2000s'], ['1990', '1990s'], ['1980', '1980s'], ['0', 'Before 1980']];
+  var RATINGS = [[0, 'Any rating'], [6, '6+ on IMDb'], [7, '7+ on IMDb'], [8, '8+ on IMDb']];
+  function saveLibFilter() { localStorage.setItem(LIB_KEY, JSON.stringify(libFilter)); }
+  function libFilterOn() { return !!(libFilter.genre || libFilter.years || libFilter.min); }
+  function inYears(year) {
+    if (!libFilter.years) return true;
+    if (!year) return false;
+    var from = +libFilter.years;
+    return from === 0 ? year < 1980 : year >= from && year < from + 10;
+  }
+  function libraryKeeps(id) {
+    var i = info[id];
+    if (libFilter.genre && !(i && i[0].indexOf(libFilter.genre) >= 0)) return false;
+    if (!inYears(i && i[1])) return false;
+    if (libFilter.min && !(parseFloat(ratings[id]) >= libFilter.min)) return false;
+    return true;
+  }
+  function option(value, label, selected) {
+    return '<option value="' + value + '"' + (String(selected) === String(value) ? ' selected' : '') + '>' + label + '</option>';
+  }
+  function addLibraryBar() {
+    var box = document.querySelector('[class*="library-content"] > [class*="selectable-inputs-container"]');
+    if (!box) return;
+    var bar = box.querySelector('.imdbmod-libbar');
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.className = 'imdbmod-libbar';
+      bar.innerHTML = '<select class="imdbmod-select" data-lib="genre" aria-label="Genre"></select>' +
+        '<select class="imdbmod-select" data-lib="years" aria-label="Year">' + YEARS.map(function (y) { return option(y[0], y[1], libFilter.years); }).join('') + '</select>' +
+        '<select class="imdbmod-select" data-lib="min" aria-label="IMDb rating">' + RATINGS.map(function (r) { return option(r[0], r[1], libFilter.min); }).join('') + '</select>' +
+        '<div class="imdbmod-sort" tabindex="0" role="button" data-lib="sort" title="Sort by IMDb rating (highest first)"></div>';
+      bar.addEventListener('change', function (e) {
+        var key = e.target.getAttribute('data-lib');
+        libFilter[key] = key === 'min' ? +e.target.value : e.target.value;
+        saveLibFilter();
+        apply();
+      });
+      var sortButton = bar.querySelector('[data-lib="sort"]');
+      sortButton.addEventListener('click', function () { libFilter.sort = !libFilter.sort; saveLibFilter(); apply(); });
+      sortButton.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); sortButton.click(); } });
+      box.appendChild(bar);
+    }
+    // Genres of the titles loaded so far (plus the chosen one).
+    var genres = {};
+    document.querySelectorAll('[class*="library-content"] [class*="meta-items-container"] a[href^="#/detail/"]').forEach(function (link) {
+      var i = info[idOf(link)];
+      if (i) i[0].forEach(function (g) { genres[g] = true; });
+    });
+    if (libFilter.genre) genres[libFilter.genre] = true;
+    var list = Object.keys(genres).sort();
+    var select = bar.querySelector('[data-lib="genre"]');
+    var sig = list.join('|') + '#' + libFilter.genre;
+    if (select.getAttribute('data-sig') !== sig) {
+      select.setAttribute('data-sig', sig);
+      select.innerHTML = option('', 'All genres', libFilter.genre) + list.map(function (g) { return option(g, g, libFilter.genre); }).join('');
+    }
+    var sortButton = bar.querySelector('[data-lib="sort"]');
+    var label = libFilter.sort ? '★ Sorted by IMDb' : '★ Sort by IMDb';
+    if (sortButton.textContent !== label) sortButton.textContent = label;
+    sortButton.classList.toggle('on', libFilter.sort);
+    bar.querySelectorAll('select').forEach(function (sel) { sel.classList.toggle('on', !!sel.value && sel.value !== '0'); });
+  }
+
+  // Library titles not seen in a catalog yet: look up genre, year and rating on
+  // Cinemeta (a few at a time, once per title).
+  var lookedUp = {};
+  var lookups = 0;
+  function lookUpMissing(links) {
+    links.forEach(function (link) {
+      var id = idOf(link);
+      if (lookups >= 4 || lookedUp[id] || !/^tt\d+$/.test(id) || (info[id] && ratings[id])) return;
+      var type = link.getAttribute('href').split('/')[2];
+      if (type !== 'movie' && type !== 'series') return;
+      lookedUp[id] = true;
+      lookups++;
+      fetch('https://v3-cinemeta.strem.io/meta/' + type + '/' + id + '.json').then(function (r) { return r.json(); }).then(function (body) {
+        var m = body.meta || {};
+        var genres = Array.isArray(m.genres) ? m.genres : Array.isArray(m.genre) ? m.genre : [];
+        info[id] = [genres.slice(0, 6), parseInt(m.year || m.releaseInfo, 10) || 0];
+        if (m.imdbRating) ratings[id] = m.imdbRating;
+        saveInfo();
+        saveRatings();
+      }).catch(function () {}).then(function () { lookups--; schedule(); });
+    });
+  }
+  function idOf(link) { return decodeURIComponent(link.getAttribute('href').split('/')[3] || ''); }
 
   // Hide watched: All titles → Hiding watched → Only watched (Discover only).
   var WATCHED_KEY = 'imdbmod.watchedFilter';
@@ -63,13 +186,15 @@
 
   function renderWatchedButton(button) {
     var m = WATCHED_MODES[watchedMode];
-    button.innerHTML = (watchedMode === 'hide' ? EYE_OFF : watchedMode === 'only' ? CHECK_ICON : EYE) + '<span>' + m.label + '</span>';
+    button.innerHTML = (watchedMode === 'hide' ? EYE_OFF : watchedMode === 'only' ? CHECK_ICON : EYE) + '<span class="imdbmod-label">' + m.label + '</span>';
+    button.setAttribute('aria-label', m.label);
     button.title = m.tip;
     button.classList.toggle('on', watchedMode !== 'all');
   }
 
   function renderButton(button) {
-    button.textContent = sortOn ? '★ Sorted by IMDb' : '★ Sort by IMDb';
+    button.innerHTML = '<span aria-hidden="true">★</span><span class="imdbmod-label">' + (sortOn ? 'Sorted by IMDb' : 'Sort by IMDb') + '</span>';
+    button.setAttribute('aria-label', sortOn ? 'Sorted by IMDb' : 'Sort by IMDb');
     button.classList.toggle('on', sortOn);
   }
 
@@ -110,8 +235,9 @@
   // more when the list is scrolled to the end, which can't happen if it's short).
   var lastLoadMore = 0;
   function loadMoreIfShort() {
-    var scroller = document.querySelector('[class*="discover-content"] [class*="meta-items-container"]');
-    if (!scroller || watchedMode === 'all' || Date.now() - lastLoadMore < 1500) return;
+    var scroller = document.querySelector('[class*="discover-content"] [class*="meta-items-container"], [class*="library-content"] > [class*="meta-items-container"]');
+    var filtering = isLibrary() ? libFilterOn() : watchedMode !== 'all';
+    if (!scroller || !filtering || Date.now() - lastLoadMore < 1500) return;
     if (scroller.scrollHeight - scroller.clientHeight > 400) return;   // Stremio's own threshold
     if (scroller.querySelectorAll('a[href^="#/detail/"]').length > 600) return;   // don't page through a whole catalog
     lastLoadMore = Date.now();
@@ -122,9 +248,11 @@
   // the sort button and sorting apply to Discover only.
   function apply() {
     if (isDiscover()) addButton();
+    if (isLibrary()) addLibraryBar();
     var links = document.querySelectorAll('[class*="meta-items-container"] a[href^="#/detail/"]');
+    var libraryLinks = [];
     links.forEach(function (link) {
-      var id = decodeURIComponent(link.getAttribute('href').split('/')[3] || '');
+      var id = idOf(link);
       var rating = parseFloat(ratings[id]);
       var poster = link.querySelector('[class*="poster-container"]');
       if (!poster) return;
@@ -143,18 +271,21 @@
       }
 
       // Grid items are reordered with CSS `order`, so React's DOM is untouched.
-      var item = link.parentElement;
-      var sortable = sortOn && link.closest('[class*="discover-content"]');
+      var item = link.closest('[class*="meta-items-container"] > *') || link.parentElement;
+      var inLibrary = !!link.closest('[class*="library-content"]');
+      if (inLibrary) libraryLinks.push(link);
+      var sortable = inLibrary ? libFilter.sort : sortOn && link.closest('[class*="discover-content"]');
       var order = sortable ? (rating > 0 ? String(-Math.round(rating * 10)) : '1') : '';
       if (item.style.order !== order) item.style.order = order;
 
       // Stremio marks watched titles with a check layer on the poster.
       var filterable = watchedMode !== 'all' && link.closest('[class*="discover-content"]');
       var isWatched = !!link.querySelector('[class*="watched-icon-layer"]');
-      var hide = filterable && (watchedMode === 'hide' ? isWatched : !isWatched) ? 'none' : '';
+      var hide = (filterable && (watchedMode === 'hide' ? isWatched : !isWatched)) || (inLibrary && !libraryKeeps(id)) ? 'none' : '';
       if (item.style.display !== hide) item.style.display = hide;
     });
-    if (isDiscover()) loadMoreIfShort();
+    if (isDiscover() || (isLibrary() && libFilterOn())) loadMoreIfShort();
+    if (libraryLinks.length) lookUpMissing(libraryLinks);
   }
 
   var scheduled = false;

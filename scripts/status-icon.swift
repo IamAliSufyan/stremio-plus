@@ -9,6 +9,7 @@ struct Status {
     var player = "none"          // playing | paused | buffering | none
     var title = ""
     var downloads: [Download] = []
+    var queued = 0               // season episodes waiting their turn
     var active: [Download] { downloads.filter { $0.status == "running" || $0.status == "paused" } }
     var running: Bool { downloads.contains { $0.status == "running" } }
 }
@@ -57,6 +58,7 @@ final class StatusIcon: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let player = json["player"] as? [String: Any] ?? [:]
             s.player = player["state"] as? String ?? "none"
             s.title = player["title"] as? String ?? ""
+            s.queued = (json["queued"] as? NSNumber)?.intValue ?? 0
             s.downloads = (json["downloads"] as? [[String: Any]] ?? []).map {
                 Download(title: $0["title"] as? String ?? "Video", status: $0["status"] as? String ?? "",
                          progress: ($0["progress"] as? NSNumber)?.doubleValue ?? 0,
@@ -208,6 +210,7 @@ final class StatusIcon: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 m.image = NSImage(systemSymbolName: d.status == "running" ? "arrow.down.circle" : "pause.circle", accessibilityDescription: nil)
                 menu.addItem(m)
             }
+            if status.queued > 0 { info(status.queued == 1 ? "1 more episode waiting" : "\(status.queued) more episodes waiting") }
         }
         menu.addItem(.separator())
         let open = NSMenuItem(title: "Open Stremio", action: #selector(openStremio), keyEquivalent: ""); open.target = self; menu.addItem(open)

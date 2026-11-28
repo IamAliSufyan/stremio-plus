@@ -5,9 +5,16 @@
 #        install-watcher.sh --remove
 set -euo pipefail
 
-LABEL="io.github.iamalisufyan.stremio-imdb-ratings.watcher"
+LABEL="io.github.iamalisufyan.stremio-plus.watcher"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 DOMAIN="gui/$(id -u)"
+
+# The label before 1.6.0: remove that LaunchAgent so only one watcher runs.
+OLD_LABEL="io.github.iamalisufyan.stremio-imdb-ratings.watcher"
+if [[ -f "$HOME/Library/LaunchAgents/$OLD_LABEL.plist" ]]; then
+  launchctl bootout "$DOMAIN/$OLD_LABEL" 2>/dev/null || true
+  rm -f "$HOME/Library/LaunchAgents/$OLD_LABEL.plist"
+fi
 
 if [[ "${1:-}" == "--remove" ]]; then
   launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true

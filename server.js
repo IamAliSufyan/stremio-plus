@@ -16,18 +16,19 @@ const PORT = Number(process.env.PORT) || 11480;
 const UPSTREAM_HOST = 'web.stremio.com';
 const MOD_JS = path.join(__dirname, 'mod.js');
 const DOWNLOADS_JS = path.join(__dirname, 'downloads.js');
+const FEATURES_JS = path.join(__dirname, 'features.js');
 const WORKER_HOOK = fs.readFileSync(path.join(__dirname, 'worker-hook.js'), 'utf8');
 const WATCH_STREMIO = process.argv.includes('--exit-with-stremio');
 
 // Streaming server (Stremio's own server.js, run with Stremio's Node.js).
-const STREAM_PORT = 11470;
+const STREAM_PORT = Number(process.env.STREMIO_PLUS_STREAM_PORT) || 11470;   // env only for tests
 const SERVER_KEY = process.env.STREMIO_IMDB_SERVER_KEY || '';      // secret path prefix for its download manager
 const STREMIO_BIN = process.env.STREMIO_IMDB_STREMIO_DIR || '';    // .../Stremio.app/Contents/MacOS
 const LOG_DIR = path.join(os.homedir(), 'Library/Logs');
 // The streaming server saves downloads in its own folder; we point that at the
 // folder the user chooses (asked on their first download, no default).
 const SERVER_DOWNLOADS = path.join(os.homedir(), 'Library/Application Support/stremio-server/downloads');
-const CONFIG_FILE = path.join(os.homedir(), 'Library/Application Support/StremioIMDb/config.json');
+const CONFIG_FILE = path.join(os.homedir(), 'Library/Application Support/StremioPlus/config.json');
 
 function readConfig() {
   try { return JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')); } catch (e) { return {}; }
@@ -64,7 +65,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/__imdb/mod.js') {
       console.log(new Date().toISOString(), 'mod.js loaded');
       res.writeHead(200, { 'content-type': 'application/javascript', 'cache-control': 'no-store' });
-      return res.end(fs.readFileSync(MOD_JS) + '\n' + fs.readFileSync(DOWNLOADS_JS));
+      return res.end(fs.readFileSync(MOD_JS) + '\n' + fs.readFileSync(DOWNLOADS_JS) + '\n' + fs.readFileSync(FEATURES_JS));
     }
     if (url.pathname.startsWith('/__imdb/downloads/')) return handleDownloads(req, res, url);
     // No service worker: it would cache the UI and keep stale copies around.
@@ -270,6 +271,79 @@ function cleanFolderLinks(items) {
   }
 }
 
+// ---- Season queue ------------------------------------------------------------
+// "Download season" sends every episode here. They download one at a time, in
+// order, even after Stremio is closed. Kept in config.json so a restart resumes it.
+//   config.queue = [{ id, name, poster, paused, episodes: [{ url, title, state, downloadId }] }]
+//   state: 'queued' | 'started' | 'skipped'
+
+function readQueue() { return readConfig().queue || []; }
+function writeQueue(queue) {
+  const config = readConfig();
+  config.queue = queue.filter((g) => g.episodes.some((e) => e.state === 'queued' || e.state === 'started'));
+  writeConfig(config);
+}
+
+// Titles of downloads the queue started (the page doesn't know their ids).
+function queueTitles() {
+  const titles = {};
+  for (const g of readQueue()) for (const e of g.episodes) if (e.downloadId) titles[e.downloadId] = { title: e.title, poster: g.poster };
+  return titles;
+}
+
+let queueBusy = false;
+async function runQueue() {
+  if (queueBusy || !SERVER_KEY) return;
+  queueBusy = true;
+  try {
+    const queue = readQueue();
+    if (!queue.length || !folderChosen()) return;
+    const items = await downloader('getAll');
+    const byId = new Map(items.map((d) => [d.id, d]));
+    let changed = false;
+    // An episode the queue started is done once it finished, failed or was cancelled.
+    let active = false;
+    for (const g of queue) {
+      for (const e of g.episodes) {
+        if (e.state !== 'started') continue;
+        const d = byId.get(e.downloadId);
+        if (d && (d.status === 'running' || d.status === 'paused')) active = true;
+        else { e.state = 'done'; changed = true; }
+      }
+    }
+    if (!active) {
+      const g = queue.find((x) => !x.paused && x.episodes.some((e) => e.state === 'queued'));
+      const e = g && g.episodes.find((x) => x.state === 'queued');
+      if (e) {
+        const existing = items.find((d) => d.url === e.url && d.status !== 'error');
+        try {
+          const d = existing || await downloader('add', { url: e.url });
+          e.state = 'started'; e.downloadId = d.id;
+          console.log(new Date().toISOString(), 'season queue started', e.title);
+        } catch (err) {
+          e.state = 'skipped'; e.error = err.message;
+          console.error('season queue:', e.title, err.message);
+        }
+        changed = true;
+      }
+    }
+    if (changed) writeQueue(queue);
+  } catch (err) {
+    // Streaming server not ready yet: try again on the next round.
+  } finally {
+    queueBusy = false;
+  }
+}
+
+function queueSummary() {
+  return readQueue().map((g) => ({
+    id: g.id, name: g.name, poster: g.poster, paused: !!g.paused,
+    total: g.episodes.length,
+    done: g.episodes.filter((e) => e.state === 'done').length,
+    queued: g.episodes.map((e, i) => ({ i, title: e.title, state: e.state })).filter((e) => e.state === 'queued'),
+  }));
+}
+
 async function handleDownloads(req, res, url) {
   // Only the Stremio page may use this (a custom header can't be sent cross-site without CORS approval).
   if (req.headers['x-imdbmod'] !== '1') return sendJson(res, 403, { error: 'forbidden' });
@@ -281,17 +355,20 @@ async function handleDownloads(req, res, url) {
       const chosen = folderChosen();
       const items = await downloader('getAll');
       if (chosen) cleanFolderLinks(items);
-      return sendJson(res, 200, { chosen, dir: chosen ? downloadsDir() : '', items });
+      return sendJson(res, 200, { chosen, dir: chosen ? downloadsDir() : '', items, queue: queueSummary(), started: queueTitles() });
     }
     if (op === 'status') {
       const items = await downloader('getAll').catch(() => []);
       const fresh = Date.now() - playerState.at < 4000;          // Stremio closed: no player
+      const started = queueTitles();
+      const queued = readQueue().reduce((n, g) => n + (g.paused ? 0 : g.episodes.filter((e) => e.state === 'queued').length), 0);
       return sendJson(res, 200, {
         player: fresh ? { state: playerState.state, title: playerState.title } : { state: 'none', title: '' },
         downloads: items.map((d) => ({
-          title: downloadTitles[d.id] || d.fileName || d.name || 'Video', status: d.status, progress: Number(d.progress) || 0,
+          title: downloadTitles[d.id] || (started[d.id] && started[d.id].title) || d.fileName || d.name || 'Video', status: d.status, progress: Number(d.progress) || 0,
           downloaded: Number(d.downloaded) || 0, total: Number(d.total) || 0, speed: Number(d.speed) || 0,
         })),
+        queued,
       });
     }
     if (req.method !== 'POST') return sendJson(res, 405, { error: 'POST required' });
@@ -323,6 +400,33 @@ async function handleDownloads(req, res, url) {
       return sendJson(res, 200, result);
     }
     if (op === 'pause' || op === 'resume') return sendJson(res, 200, await downloader(op, { id }));
+    if (op === 'season') {
+      if (!folderChosen()) return sendJson(res, 409, { error: 'Choose a folder for your downloads first.', needsFolder: true });
+      const body = JSON.parse(await readBody(req) || '{}');
+      const episodes = (Array.isArray(body.episodes) ? body.episodes : [])
+        .filter((e) => e && /^https?:\/\//.test(e.url))
+        .map((e) => ({ url: String(e.url), title: String(e.title || 'Episode').slice(0, 200), state: 'queued' }));
+      if (!episodes.length) return sendJson(res, 400, { error: 'No episodes to download.' });
+      const queue = readQueue();
+      queue.push({ id: Date.now().toString(36), name: String(body.name || 'Season').slice(0, 200),
+        poster: /^https?:\/\//.test(body.poster || '') ? String(body.poster) : '', paused: false, episodes });
+      writeQueue(queue);
+      await runQueue();
+      return sendJson(res, 200, { queued: episodes.length });
+    }
+    if (op === 'queue-pause' || op === 'queue-resume' || op === 'queue-cancel' || op === 'queue-remove') {
+      const queue = readQueue();
+      const g = queue.find((x) => x.id === url.searchParams.get('group'));
+      if (!g) return sendJson(res, 404, { error: 'That season is no longer queued.' });
+      if (op === 'queue-pause') g.paused = true;
+      if (op === 'queue-resume') g.paused = false;
+      // Cancel: drop the episodes still waiting; the one downloading now keeps its own row.
+      if (op === 'queue-cancel') g.episodes.forEach((e) => { if (e.state === 'queued') e.state = 'skipped'; });
+      if (op === 'queue-remove') { const e = g.episodes[Number(url.searchParams.get('index'))]; if (e && e.state === 'queued') e.state = 'skipped'; }
+      writeQueue(queue);
+      await runQueue();
+      return sendJson(res, 200, { success: true });
+    }
     if (op === 'reveal' || op === 'open') {
       const file = await filePathFor(id);
       execFile('/usr/bin/open', op === 'reveal' ? ['-R', file] : [file]);
@@ -399,7 +503,7 @@ async function superviseStreamServer() {
     if (orphan) process.kill(orphan, 'SIGTERM');
     return;
   }
-  const log = fs.openSync(path.join(LOG_DIR, 'StremioIMDb-server.log'), 'a');
+  const log = fs.openSync(path.join(LOG_DIR, 'StremioPlus-server.log'), 'a');
   streamServer = spawn(path.join(STREMIO_BIN, 'node'), [path.join(STREMIO_BIN, 'server.js')], {
     cwd: '/', stdio: ['ignore', log, log],
     env: { ...process.env, NO_CORS: '1', SERVER_IPC_KEY: SERVER_KEY, STREMIO_IMDB_SERVER_KEY: '' },
@@ -427,6 +531,7 @@ if (SERVER_KEY && STREMIO_BIN) {
   setUpDownloadsFolder();
   superviseStreamServer();
   setInterval(superviseStreamServer, 3000);
+  setInterval(runQueue, 3000);
 }
 
 // Stops the streaming server we run (or one left over from an earlier helper).
@@ -440,6 +545,8 @@ function stopStreamServer() {
 
 function activeDownloads() {
   if (!SERVER_KEY) return Promise.resolve(false);
+  const waiting = readQueue().some((g) => !g.paused && g.episodes.some((e) => e.state === 'queued'));
+  if (waiting) return Promise.resolve(true);                       // a season is still queued
   return downloader('getAll').then((items) => items.some((d) => d.status === 'running'), () => false);
 }
 

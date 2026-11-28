@@ -66,10 +66,19 @@
       items = (body.items || []).filter(function (d) { return d && d.id; });
       downloadsDir = body.dir || '';
       folderChosen = !!body.chosen;
+      queue = body.queue || [];
+      // Episodes the season queue started: the page didn't start them, so take their titles from the helper.
+      var started = body.started || {};
+      var added = false;
+      Object.keys(started).forEach(function (id) {
+        if (!meta[id]) { meta[id] = { title: started[id].title || '', poster: started[id].poster || '' }; added = true; }
+      });
+      if (added) saveMeta();
       loadError = '';
       update();
     }, function (err) {
       items = [];
+      queue = [];
       loadError = err.message;
       update();
     });
@@ -278,7 +287,9 @@
   function rowFacts(row) {
     var desc = row.querySelector('[class*="description-"]:not(.imdbmod-sr-desc)');
     var name = row.querySelector('[class*="name-"]');
-    var text = (name ? name.textContent : '') + '\n' + (desc ? desc.textContent : '');
+    return textFacts((name ? name.textContent : '') + '\n' + (desc ? desc.textContent : ''));
+  }
+  function textFacts(text) {
     var seeds = text.match(/(?:👤|👥)\s*(\d+)/) || text.match(/seed(?:er)?s?\W{0,3}(\d+)/i);
     var size = text.match(/(?:💾|📦)\s*([\d.,]+)\s*(TB|GB|MB)/i) || text.match(/([\d.]+)\s*(TB|GB|MB)\b/i);
     var q = /2160p|\b4k\b|\buhd\b/i.test(text) ? 4 : /1080p/i.test(text) ? 3 : /720p/i.test(text) ? 2 : /480p|\bsd\b/i.test(text) ? 1 : 0;
@@ -347,7 +358,7 @@
     });
     return chips;
   }
-  function matches(text) {
+  function matches(text, chipsOnly) {
     var groups = {};
     filterOn.forEach(function (id) {
       var f = FILTERS.filter(function (x) { return x.id === id; })[0];
@@ -355,7 +366,7 @@
       (groups[g] = groups[g] || []).push(f ? function (t) { return f.re.test(t); } : function (t) { return t.indexOf(id.slice(5)) >= 0; });
     });
     var ok = Object.keys(groups).every(function (g) { return groups[g].some(function (test) { return test(text); }); });
-    var words = searchText.toLowerCase().split(/\s+/).filter(Boolean);
+    var words = chipsOnly ? [] : searchText.toLowerCase().split(/\s+/).filter(Boolean);
     var lower = text.toLowerCase();
     return ok && words.every(function (w) { return lower.indexOf(w) >= 0; });
   }
@@ -609,6 +620,258 @@
     desc.setAttribute('data-imdbmod-hidden', '');
   }
 
+  // ---- Download a whole season --------------------------------------------------
+  // A download button in the series page's season bar. It asks the user's own
+  // addons for every episode of that season, picks one source per episode with
+  // the user's source sort and filters, asks to confirm, then hands the list to
+  // the helper, which downloads them one at a time (also after Stremio closes).
+
+  var STREAM_SERVER = 'http://127.0.0.1:11470/';
+  var queue = [];                                   // seasons the helper is working through
+  var seasonDialog = null;
+  var seasonRun = 0;                                // bumped on cancel, so a late lookup is ignored
+
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function seriesId() {
+    var m = location.hash.match(/^#\/detail\/series\/([^/?]+)/);
+    return m ? decodeURIComponent(m[1]) : null;
+  }
+  function selectedSeason() {
+    var label = document.querySelector('[class*="seasons-bar"] [class*="multiselect-menu"] [class*="text-"]');
+    var text = label ? label.textContent : '';
+    if (/special/i.test(text)) return 0;
+    var n = text.match(/\d+/);
+    return n ? +n[0] : null;
+  }
+  function profileAddons() {
+    try {
+      var p = JSON.parse(localStorage.getItem('profile'));
+      if (typeof p === 'string') p = JSON.parse(p);
+      return (p && p.addons) || [];
+    } catch (e) { return []; }
+  }
+  function serves(addon, resource, type, id) {
+    var m = addon.manifest || {};
+    return (m.resources || []).some(function (r) {
+      var name = typeof r === 'string' ? r : r && r.name;
+      if (name !== resource) return false;
+      var types = (typeof r === 'object' && r.types) || m.types || [];
+      var prefixes = (typeof r === 'object' && r.idPrefixes) || m.idPrefixes;
+      return types.indexOf(type) >= 0 && (!prefixes || prefixes.some(function (x) { return id.indexOf(x) === 0; }));
+    });
+  }
+  function addonBase(addon) { return String(addon.transportUrl).replace(/\/manifest\.json$/, ''); }
+  function isLocal(url) { return /^https?:\/\/(127\.0\.0\.1|localhost)[:/]/.test(url); }
+  function getJson(url) {
+    var ctrl = new AbortController();
+    var timer = setTimeout(function () { ctrl.abort(); }, 15000);
+    return fetch(url, { signal: ctrl.signal }).then(function (r) {
+      clearTimeout(timer);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }, function (err) { clearTimeout(timer); throw err; });
+  }
+
+  // The same download link Stremio makes for a source (stremio-core get_download_url).
+  function downloadLink(st) {
+    if (st.infoHash && /^[a-f0-9]{40}$/i.test(st.infoHash)) {
+      return STREAM_SERVER + st.infoHash.toLowerCase() + '/' + (st.fileIdx != null ? st.fileIdx : -1) + '?external=1&download=1';
+    }
+    if (st.url && /^https?:\/\//.test(st.url) && !isLocal(st.url)) return st.url;
+    return null;
+  }
+
+  function seasonEpisodes(id, season) {
+    var metaAddon = profileAddons().filter(function (a) { return serves(a, 'meta', 'series', id); })[0];
+    var base = metaAddon ? addonBase(metaAddon) : 'https://v3-cinemeta.strem.io';
+    return getJson(base + '/meta/series/' + encodeURIComponent(id) + '.json').then(function (body) {
+      var m = body.meta || {};
+      var now = Date.now();
+      var episodes = (m.videos || []).filter(function (v) {
+        return v && v.season === season && !(v.released && Date.parse(v.released) > now);   // not out yet
+      }).sort(function (a, b) { return (a.episode || a.number || 0) - (b.episode || b.number || 0); });
+      return { name: m.name || '', poster: m.poster || '', episodes: episodes };
+    });
+  }
+
+  function episodeSources(addons, videoId) {
+    return Promise.all(addons.map(function (a) {
+      return getJson(addonBase(a) + '/stream/series/' + encodeURIComponent(videoId) + '.json')
+        .then(function (b) { return b.streams || []; }, function () { return []; });
+    })).then(function (lists) {
+      var out = [];
+      lists.forEach(function (list) {
+        list.forEach(function (st) {
+          var url = st && downloadLink(st);
+          if (!url) return;
+          var text = (st.name || '') + '\n' + (st.title || st.description || '');
+          out.push({ url: url, text: text, facts: textFacts(text), group: (st.behaviorHints && st.behaviorHints.bingeGroup) || '', i: out.length });
+        });
+      });
+      return out;
+    });
+  }
+
+  // Best source first: the user's sort (most seeders when none), only ones that pass their filters.
+  function rankSources(list) {
+    var keys = sortBy.length ? sortBy.concat(sortBy.indexOf('seeders') < 0 ? ['seeders'] : []) : ['seeders'];
+    return list.filter(function (c) { return matches(c.text, true); }).sort(function (a, b) {
+      for (var k = 0; k < keys.length; k++) { var d = compare(keys[k], a.facts, b.facts); if (d) return d; }
+      return a.i - b.i;
+    });
+  }
+
+  // Already downloaded, downloading or queued (by link or by "Show S01E02" title).
+  function alreadyHave(title, url) {
+    var have = items.some(function (d) {
+      return d.status !== 'error' && (d.url === url || (meta[d.id] && meta[d.id].title === title));
+    });
+    return have || queue.some(function (g) { return g.queued.some(function (e) { return e.title === title; }); });
+  }
+
+  function onSeasonButton(event) {
+    event.stopPropagation();
+    var id = seriesId();
+    var season = selectedSeason();
+    if (!id || season == null) return toast('Choose a season first.');
+    var run = ++seasonRun;
+    var label = season === 0 ? 'Specials' : 'Season ' + season;
+    showSeasonDialog({ state: 'loading', label: label, text: 'Getting the episode list…' });
+    var addons = profileAddons().filter(function (a) { return !isLocal(a.transportUrl) && serves(a, 'stream', 'series', id); });
+    if (!addons.length) return showSeasonDialog({ state: 'done', label: label, text: 'None of your addons give sources for this show.' });
+    seasonEpisodes(id, season).then(function (show) {
+      if (run !== seasonRun) return;
+      if (!show.episodes.length) return showSeasonDialog({ state: 'done', label: label, text: 'This season has no episodes out yet.' });
+      var found = new Array(show.episodes.length);
+      var next = 0, finished = 0;
+      function work() {
+        var n = next++;
+        if (n >= show.episodes.length) return Promise.resolve();
+        return episodeSources(addons, show.episodes[n].id).then(function (list) {
+          found[n] = list;
+          finished++;
+          if (run === seasonRun) showSeasonDialog({ state: 'loading', label: label, text: 'Finding sources: episode ' + finished + ' of ' + show.episodes.length + '…' });
+          return work();
+        });
+      }
+      return Promise.all([work(), work(), work()]).then(function () {
+        if (run !== seasonRun) return;
+        var plan = [], skipped = [], have = [];
+        var preferGroup = '';
+        show.episodes.forEach(function (v, n) {
+          var ep = v.episode || v.number || n + 1;
+          var title = show.name + ' S' + pad(season) + 'E' + pad(ep);
+          var ranked = rankSources(found[n] || []);
+          // Stay with the first episode's release (same pack), so quality and subtitles match.
+          var pick = (preferGroup && ranked.filter(function (c) { return c.group === preferGroup; })[0]) || ranked[0];
+          if (!pick) return skipped.push('E' + pad(ep));
+          if (alreadyHave(title, pick.url)) return have.push('E' + pad(ep));
+          if (!preferGroup && pick.group) preferGroup = pick.group;
+          plan.push({ url: pick.url, title: title, ep: ep, name: v.name || v.title || '', facts: pick.facts });
+        });
+        showSeasonDialog({ state: 'confirm', label: label, show: show, plan: plan, skipped: skipped, have: have });
+      });
+    }).catch(function () {
+      if (run === seasonRun) showSeasonDialog({ state: 'done', label: label, text: 'Couldn\'t get the episode list. Check your connection and try again.' });
+    });
+  }
+
+  var QUALITY = ['', 'SD', '720p', '1080p', '4K'];
+  function showSeasonDialog(view) {
+    if (!seasonDialog) {
+      seasonDialog = document.createElement('div');
+      seasonDialog.className = 'imdbmod-season';
+      seasonDialog.setAttribute('role', 'dialog');
+      seasonDialog.setAttribute('aria-modal', 'true');
+      seasonDialog.addEventListener('click', onSeasonDialogClick);
+      document.body.appendChild(seasonDialog);
+    }
+    seasonDialog.__view = view;
+    var html = '<div class="imdbmod-season-box">';
+    if (view.state === 'loading' || view.state === 'done') {
+      html += '<h2>Download ' + esc(view.label) + '</h2><p class="imdbmod-season-text">' + (view.state === 'loading' ? '<span class="imdbmod-season-spin"></span>' : '') + esc(view.text) + '</p>' +
+        '<div class="imdbmod-season-buttons"><button type="button" class="imdbmod-dl-link" data-season="cancel">' + (view.state === 'loading' ? 'Cancel' : 'Close') + '</button></div>';
+    } else {
+      var known = view.plan.filter(function (p) { return p.facts.size > 0; });
+      var gb = known.reduce(function (sum, p) { return sum + p.facts.size; }, 0);
+      var sizeText = known.length ? ' (about ' + (gb >= 10 ? Math.round(gb) : gb.toFixed(1)) + ' GB' + (known.length < view.plan.length ? ' plus ' + (view.plan.length - known.length) + ' of unknown size' : '') + ')' : '';
+      var count = view.plan.length === 1 ? '1 episode' : view.plan.length + ' episodes';
+      html += '<h2>' + (view.plan.length ? 'Download ' + count + ' of ' + esc(view.label) + '?' : 'Nothing new to download') + '</h2>';
+      if (view.plan.length) {
+        html += '<p class="imdbmod-season-text">' + esc(view.show.name) + esc(sizeText) + '. They download one at a time, and keep going after you close Stremio. ' +
+          'Picked with your source sort and filters.</p><ul class="imdbmod-season-list">' + view.plan.map(function (p) {
+            var bits = [QUALITY[p.facts.quality], p.facts.size > 0 ? (p.facts.size >= 1 ? p.facts.size.toFixed(1) + ' GB' : Math.round(p.facts.size * 1024) + ' MB') : ''].filter(Boolean);
+            return '<li><span class="imdbmod-season-ep">E' + pad(p.ep) + '</span><span class="imdbmod-season-name">' + esc(p.name) + '</span><span class="imdbmod-season-meta">' + esc(bits.join(' · ')) + '</span></li>';
+          }).join('') + '</ul>';
+      }
+      if (view.have.length) html += '<p class="imdbmod-season-note">Already in Downloads: ' + esc(view.have.join(', ')) + '</p>';
+      if (view.skipped.length) html += '<p class="imdbmod-season-note">No source' + (filterOn.length ? ' that matches your filters' : '') + ': ' + esc(view.skipped.join(', ')) + '</p>';
+      html += '<div class="imdbmod-season-buttons"><button type="button" class="imdbmod-dl-link imdbmod-dl-muted" data-season="cancel">' + (view.plan.length ? 'Cancel' : 'Close') + '</button>' +
+        (view.plan.length ? '<button type="button" class="imdbmod-dl-link imdbmod-season-go" data-season="go">Download ' + count + '</button>' : '') + '</div>';
+    }
+    seasonDialog.innerHTML = html + '</div>';
+    var go = seasonDialog.querySelector('.imdbmod-season-go') || seasonDialog.querySelector('[data-season="cancel"]');
+    if (go && view.state !== 'loading') go.focus();
+  }
+  function closeSeasonDialog() {
+    seasonRun++;
+    if (seasonDialog) { seasonDialog.remove(); seasonDialog = null; }
+  }
+  function onSeasonDialogClick(e) {
+    if (e.target === seasonDialog) return closeSeasonDialog();    // click outside the box
+    var b = e.target.closest('[data-season]');
+    if (!b) return;
+    if (b.getAttribute('data-season') === 'cancel') return closeSeasonDialog();
+    var view = seasonDialog.__view;
+    closeSeasonDialog();
+    queueSeason(view);
+  }
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && seasonDialog) { e.stopPropagation(); closeSeasonDialog(); } }, true);
+
+  function queueSeason(view) {
+    if (!folderChosen) {
+      return chooseFolder().then(function (r) {
+        if (r && !r.cancelled) queueSeason(view);
+        else if (r) toast('Download not started: choose a folder to save it in.');
+      });
+    }
+    fetch('/__imdb/downloads/season', {
+      method: 'POST', headers: { 'x-imdbmod': '1', 'content-type': 'application/json' },
+      body: JSON.stringify({ name: view.show.name + ' · ' + view.label, poster: view.show.poster,
+        episodes: view.plan.map(function (p) { return { url: p.url, title: p.title }; }) }),
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (body) { if (!r.ok) throw new Error(body.error || 'Something went wrong'); return body; });
+    }).then(function (body) {
+      toast(view.label + ': ' + body.queued + (body.queued === 1 ? ' episode' : ' episodes') + ' added to Downloads. They download one at a time.');
+      refresh().then(function () { openPanel(); });
+    }, function (err) {
+      if (/folder/.test(err.message)) { folderChosen = false; return queueSeason(view); }
+      toast("Couldn't add the season. " + err.message);
+    });
+  }
+
+  function addSeasonButton() {
+    var bar = document.querySelector('[class*="seasons-bar"]');
+    var old = document.querySelector('.imdbmod-dl-seasonbtn');
+    if (!bar || !seriesId()) { if (old) old.remove(); return; }
+    var button = bar.querySelector(':scope > .imdbmod-dl-seasonbtn');
+    if (!button) {
+      if (old) old.remove();
+      var step = bar.querySelector('[class*="step-"]');
+      button = document.createElement('div');
+      button.className = (step ? step.className.split(' ')[0] + ' ' : '') + 'imdbmod-dl-seasonbtn';
+      button.setAttribute('role', 'button');
+      button.tabIndex = 0;
+      button.innerHTML = ICON.download;
+      button.addEventListener('click', onSeasonButton);
+      button.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSeasonButton(e); } });
+      bar.appendChild(button);
+    }
+    var season = selectedSeason();
+    var label = 'Download ' + (season === 0 ? 'all specials' : 'all of Season ' + (season == null ? '' : season));
+    if (button.title !== label) { button.title = label; button.setAttribute('aria-label', label); }
+  }
+
   // ---- Top bar button (every tab) ---------------------------------------------
 
   function addNavButtons() {
@@ -727,6 +990,29 @@
       '</div><div class="imdbmod-dl-actions">' + actions(d) + '</div></li>';
   }
 
+  // A season being downloaded: one row for the season, then a row per episode still waiting.
+  function queueHtml(g) {
+    var waiting = g.queued.length;
+    var asking = confirming && confirming.id === 'q:' + g.id;
+    var status = (g.paused ? 'Paused · ' : '') + g.done + ' of ' + g.total + ' done · ' + waiting + ' waiting';
+    var buttons = asking ? '' : (g.paused ? iconButton('qresume', '', ICON.resume, 'Continue the season') : iconButton('qpause', '', ICON.pause, 'Pause the season after this episode')) +
+      iconButton('qcancel', '', ICON.close, 'Cancel the episodes still waiting');
+    var html = '<li class="imdbmod-dl-row imdbmod-dl-seasonrow' + (g.paused ? ' imdbmod-dl-paused' : '') + '" data-group="' + esc(g.id) + '">' +
+      (g.poster ? '<img class="imdbmod-dl-poster" src="' + esc(g.poster) + '" alt="">' : '<div class="imdbmod-dl-poster">' + ICON.download + '</div>') +
+      '<div class="imdbmod-dl-info"><div class="imdbmod-dl-title" title="' + esc(g.name) + '">' + esc(g.name) + '</div>' +
+      '<div class="imdbmod-dl-status">' + esc(status) + '</div>' +
+      '<div class="imdbmod-dl-bar"><span style="width:' + Math.round(100 * g.done / Math.max(1, g.total)) + '%"></span></div>' +
+      (asking ? '<div class="imdbmod-dl-confirm"><span>Cancel the ' + (waiting === 1 ? 'episode' : waiting + ' episodes') + ' still waiting? The one downloading now keeps going.</span>' +
+        '<button type="button" class="imdbmod-dl-link imdbmod-dl-danger" data-action="qcancel-yes" data-group="' + esc(g.id) + '">Yes, cancel</button>' +
+        '<button type="button" class="imdbmod-dl-link" data-action="keep">No</button></div>' : '') +
+      '</div><div class="imdbmod-dl-actions" data-group="' + esc(g.id) + '">' + buttons + '</div></li>';
+    return html + g.queued.map(function (e) {
+      return '<li class="imdbmod-dl-row imdbmod-dl-queued"><div class="imdbmod-dl-info"><div class="imdbmod-dl-title">' + esc(e.title) + '</div>' +
+        '<div class="imdbmod-dl-status">' + (g.paused ? 'Paused' : 'Queued') + '</div></div><div class="imdbmod-dl-actions" data-group="' + esc(g.id) + '">' +
+        '<button type="button" class="imdbmod-dl-ib" data-action="qremove" data-index="' + e.i + '" title="Don\'t download this episode" aria-label="Don\'t download this episode">' + ICON.close + '</button></div></li>';
+    }).join('');
+  }
+
   function renderPanel() {
     if (!panel) return;
     var visible = items.filter(function (d) { return !(meta[d.id] && meta[d.id].hidden); }).reverse();
@@ -735,11 +1021,11 @@
     if (loadError) {
       html += '<div class="imdbmod-dl-empty">' + ICON.download + '<p>Downloads aren\'t available right now.</p>' +
         '<p class="imdbmod-dl-sub">Quit Stremio and open it again to turn them on.<br>(' + esc(loadError) + ')</p></div>';
-    } else if (!visible.length) {
+    } else if (!visible.length && !queue.length) {
       html += '<div class="imdbmod-dl-empty">' + ICON.download + '<p>No downloads yet</p>' +
         '<p class="imdbmod-dl-sub">Play a movie or episode and click the download button in the player.</p></div>';
     } else {
-      html += '<ul class="imdbmod-dl-list">' + visible.map(rowHtml).join('') + '</ul>';
+      html += '<ul class="imdbmod-dl-list">' + queue.map(queueHtml).join('') + visible.map(rowHtml).join('') + '</ul>';
     }
     var pending = unfinished().length;
     if (folderNote && pending && !loadError) {
@@ -774,6 +1060,16 @@
     var action = el.getAttribute('data-action');
     var id = el.getAttribute('data-id');
     if (action === 'close') return closePanel();
+    var holder = el.closest('[data-group]');
+    var group = holder && holder.getAttribute('data-group');
+    if (action === 'qcancel') { confirming = { id: 'q:' + group, action: action }; return renderPanel(); }
+    if (/^q/.test(action) && group) {
+      confirming = null;
+      var qop = { qpause: 'queue-pause', qresume: 'queue-resume', 'qcancel-yes': 'queue-cancel', qremove: 'queue-remove' }[action];
+      var params = { group: group };
+      if (action === 'qremove') params.index = el.getAttribute('data-index');
+      return api(qop, params).then(refresh, function (err) { toast(err.message); });
+    }
     if (action === 'hide') { meta[id] = Object.assign(meta[id] || {}, { hidden: true }); saveMeta(); return renderPanel(); }
     // Stremio's window doesn't show browser confirm() dialogs, so confirm inside the panel.
     if (action === 'delete' || action === 'cancel') { confirming = { id: id, action: action }; return renderPanel(); }
@@ -969,6 +1265,30 @@
     '.imdbmod-dl-confirm-buttons { display: flex; gap: .4rem; }',
     '.imdbmod-dl-link.imdbmod-dl-muted { background: transparent; color: var(--foreground-color-secondary, #cac4d0); }',
     '.imdbmod-dl-note { padding: .35rem 1.25rem 1rem; font-size: .75rem; color: var(--foreground-color-secondary, #cac4d0); opacity: .7; }',
+    // Season download: button in the season bar, dialog, rows in the panel
+    '.imdbmod-dl-seasonbtn { flex: none; display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--foreground-color-primary, #fff); }',
+    '.imdbmod-dl-seasonbtn svg { width: 1.35rem; height: 1.35rem; }',
+    '.imdbmod-dl-seasonbtn:hover { filter: brightness(1.25); }',
+    '.imdbmod-season { position: fixed; inset: 0; z-index: 99999; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.55); animation: imdbmod-in .16s ease-out; }',
+    '.imdbmod-season-box { width: min(30rem, calc(100vw - 3rem)); max-height: calc(100vh - 4rem); display: flex; flex-direction: column; padding: 1.5rem;',
+    '  border-radius: var(--border-radius, .75rem); background: var(--modal-background-color, #0f0d20); color: var(--foreground-color-primary, #fff); box-shadow: 0 1.25rem 3rem rgba(0,0,0,.55); }',
+    '.imdbmod-season h2 { margin: 0 0 .6rem; font-size: 1.2rem; font-weight: 600; }',
+    '.imdbmod-season-text { display: flex; align-items: center; gap: .6rem; margin: 0; font-size: .9rem; line-height: 1.5; color: var(--foreground-color-secondary, #cac4d0); }',
+    '.imdbmod-season-spin { flex: none; width: 1rem; height: 1rem; border-radius: 50%; border: 2px solid rgba(255,255,255,.2); border-top-color: var(--accent-color, #7b5bf5); animation: imdbmod-spin .8s linear infinite; }',
+    '@keyframes imdbmod-spin { to { transform: rotate(360deg); } }',
+    '.imdbmod-season-list { list-style: none; margin: .9rem 0 0; padding: 0; overflow-y: auto; flex: 1; border-top: 1px solid rgba(255,255,255,.06); }',
+    '.imdbmod-season-list li { display: flex; align-items: center; gap: .75rem; padding: .45rem 0; border-bottom: 1px solid rgba(255,255,255,.06); font-size: .85rem; }',
+    '.imdbmod-season-ep { flex: none; width: 2.4rem; font-weight: 600; color: var(--foreground-color-secondary, #cac4d0); }',
+    '.imdbmod-season-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+    '.imdbmod-season-meta { flex: none; color: var(--foreground-color-secondary, #cac4d0); }',
+    '.imdbmod-season-note { margin: .7rem 0 0; font-size: .8rem; color: var(--foreground-color-secondary, #cac4d0); }',
+    '.imdbmod-season-buttons { display: flex; justify-content: flex-end; gap: .5rem; margin-top: 1.25rem; }',
+    '.imdbmod-season-buttons .imdbmod-dl-link { padding: .55rem 1.1rem; font-size: .9rem; }',
+    '.imdbmod-season-go { background: var(--accent-color, #7b5bf5) !important; color: #fff; }',
+    '.imdbmod-dl-queued { padding: .35rem .75rem .35rem 4.4rem; opacity: .75; }',
+    '.imdbmod-dl-queued .imdbmod-dl-title { font-size: .85rem; }',
+    '.imdbmod-dl-queued .imdbmod-dl-actions { opacity: 0; transition: opacity .15s; }',
+    '.imdbmod-dl-queued:hover .imdbmod-dl-actions, .imdbmod-dl-queued:focus-within .imdbmod-dl-actions { opacity: 1; }',
     // Toast
     '.imdbmod-toast { position: fixed; left: 50%; bottom: 2rem; z-index: 100000; transform: translateX(-50%); max-width: 90vw;',
     '  padding: .8rem 1.25rem; border-radius: var(--border-radius, .75rem); background: var(--modal-background-color, #0f0d20);',
@@ -1005,7 +1325,7 @@
       scheduled = false;
       addNavButtons();
       if (isPlayer()) addPlayerButton();
-      if (isDetail()) { addSourceButtons(); addSortMenu(); }
+      if (isDetail()) { addSourceButtons(); addSortMenu(); addSeasonButton(); }
     });
   }
   function start() {
@@ -1013,7 +1333,7 @@
       // Ignore changes inside our own panel / buttons.
       for (var i = 0; i < mutations.length; i++) {
         var t = mutations[i].target;
-        if (!(t.closest && t.closest('.imdbmod-dl-panel, .imdbmod-dl-nav, .imdbmod-dl-player, .imdbmod-dl-source, .imdbmod-sr-desc, .imdbmod-srcsort, .imdbmod-srcfilter, .imdbmod-toast'))) return schedule();
+        if (!(t.closest && t.closest('.imdbmod-dl-panel, .imdbmod-dl-nav, .imdbmod-dl-player, .imdbmod-dl-source, .imdbmod-sr-desc, .imdbmod-srcsort, .imdbmod-srcfilter, .imdbmod-toast, .imdbmod-dl-seasonbtn, .imdbmod-season'))) return schedule();
       }
     }).observe(document.body, { childList: true, subtree: true });
     window.addEventListener('hashchange', schedule);
