@@ -106,10 +106,63 @@
     requestAnimationFrame(function () { scheduled = false; apply(); });
   }
 
+  // First run: the mod runs Stremio from a local address, so the login saved by
+  // the normal Stremio app isn't available here. Tell the user once and offer
+  // the login page. Skipped if the user is already signed in.
+  var NOTICE_KEY = 'imdbmod.loginNoticeShown';
+  function isSignedIn() {
+    try { var p = JSON.parse(localStorage.getItem('profile')); return !!(p && p.auth); } catch (e) { return false; }
+  }
+  function showLoginNotice() {
+    if (localStorage.getItem(NOTICE_KEY) || isSignedIn() || /form=login/.test(location.hash)) return;
+    localStorage.setItem(NOTICE_KEY, '1');
+
+    var overlay = document.createElement('div');
+    overlay.className = 'imdbmod-overlay';
+    overlay.innerHTML =
+      '<div class="imdbmod-dialog" role="dialog" aria-modal="true" aria-labelledby="imdbmod-title">' +
+      '<div class="imdbmod-dialog-badge">IMDb</div>' +
+      '<h2 id="imdbmod-title">Please sign in to Stremio</h2>' +
+      '<p>Stremio IMDb opens Stremio from a separate local address, so your existing Stremio login ' +
+      "couldn't be carried over.</p>" +
+      '<p>Sign in once to get your library, addons and watch progress back. You only need to do this one time.</p>' +
+      '<div class="imdbmod-dialog-actions">' +
+      '<button type="button" class="imdbmod-later">Not now</button>' +
+      '<button type="button" class="imdbmod-login">Sign in</button>' +
+      '</div></div>';
+    function close() { overlay.remove(); }
+    overlay.querySelector('.imdbmod-later').addEventListener('click', close);
+    overlay.querySelector('.imdbmod-login').addEventListener('click', function () {
+      close();
+      location.hash = '#/intro?form=login';
+    });
+    document.body.appendChild(overlay);
+    overlay.querySelector('.imdbmod-login').focus();
+  }
+
+  style.textContent += [
+    '',
+    '.imdbmod-overlay { position: fixed; inset: 0; z-index: 100000; display: flex; align-items: center;',
+    '  justify-content: center; background: rgba(0,0,0,.6); }',
+    '.imdbmod-dialog { width: min(28rem, 90vw); padding: 2rem; border-radius: 1.25rem; background: #1e1d33;',
+    '  color: #fff; box-shadow: 0 1rem 3rem rgba(0,0,0,.6); font-size: 1rem; line-height: 1.5; }',
+    '.imdbmod-dialog h2 { margin: 1rem 0 .75rem; font-size: 1.4rem; }',
+    '.imdbmod-dialog p { margin: 0 0 .75rem; color: rgba(255,255,255,.75); }',
+    '.imdbmod-dialog-badge { display: inline-block; padding: .2rem .5rem; border-radius: .35rem;',
+    '  background: #f5c518; color: #000; font-weight: 900; }',
+    '.imdbmod-dialog-actions { display: flex; justify-content: flex-end; gap: .75rem; margin-top: 1.5rem; }',
+    '.imdbmod-dialog button { height: 2.75rem; padding: 0 1.5rem; border: 0; border-radius: 2.75rem;',
+    '  font: inherit; font-weight: 600; cursor: pointer; }',
+    '.imdbmod-later { background: rgba(255,255,255,.1); color: #fff; }',
+    '.imdbmod-login { background: #7b5bf5; color: #fff; }',
+    '.imdbmod-dialog button:hover, .imdbmod-dialog button:focus { filter: brightness(1.15); outline: none; }'
+  ].join('\n');
+
   function start() {
     new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });
     window.addEventListener('hashchange', schedule);
     schedule();
+    setTimeout(showLoginNotice, 2500);   // let Stremio restore its profile first
   }
   if (document.body) start();
   else document.addEventListener('DOMContentLoaded', start);

@@ -1,5 +1,8 @@
 # Stremio IMDb Ratings: rating badges and sort by IMDb in Stremio Discover (macOS)
 
+> [!WARNING]
+> **You will need to sign in to Stremio again.** Stremio IMDb opens Stremio from a local address, so it can't use the login saved by the normal Stremio app. The first time you open it, you'll appear logged out. Stremio IMDb shows a notice with a **Sign in** button. Sign in once, and your library, addons and watch progress sync back from your Stremio account. Your normal Stremio app stays signed in.
+
 A small, free mod for the **Stremio 5 desktop app on macOS**. It adds **IMDb rating badges** to every poster in the **Discover** tab and a **"Sort by IMDb"** button, so you can find the best-rated movies and series in any catalog or genre.
 
 It extends Stremio's own Discover screen. It isn't a separate catalog addon, and it doesn't change the Stremio app file.
