@@ -1,0 +1,155 @@
+<template>
+  <style>
+    #root { position: absolute; inset: 0; overflow: hidden; font-family: Inter, sans-serif; color: #fff; }
+    #demo-wall { position: absolute; inset: 0;
+      background: radial-gradient(circle at 18% 12%, #3a2a8c 0%, transparent 48%),
+                  radial-gradient(circle at 86% 92%, #1c3787 0%, transparent 52%), #0b0a1a; }
+    #demo-window { position: absolute; left: 336px; top: 52px; width: 1248px; height: 810px;
+      border-radius: 14px; overflow: hidden; background: #15142d; opacity: 0;
+      box-shadow: 0 40px 90px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.09); }
+    #demo-bar { position: absolute; left: 0; top: 0; right: 0; height: 30px; background: #1f1d38;
+      display: flex; align-items: center; justify-content: center; font-size: 14px; color: rgba(255,255,255,.6); }
+    #demo-bar i { position: absolute; top: 9px; width: 12px; height: 12px; border-radius: 50%; }
+    #demo-viewport { position: absolute; left: 0; top: 30px; width: 1248px; height: 780px; overflow: hidden; }
+    #demo-cam { position: absolute; left: 0; top: 0; width: 1248px; height: 780px; }
+    #demo-content { position: absolute; left: 0; top: 0; width: 1600px; height: 1000px;
+      transform: scale(0.78); transform-origin: 0 0; overflow: hidden; }
+    #demo-content img { position: absolute; left: 0; top: 0; width: 1600px; height: 1000px; }
+    #demo-cover { position: absolute; left: 96px; top: 160px; width: 1090px; height: 840px; opacity: 0;
+      background: radial-gradient(ellipse at 95% 10%, #1c1a40 0%, #16152f 45%, #121226 75%, #0d0c18 100%); }
+    .tile { position: absolute; background-repeat: no-repeat; background-size: 1600px 1000px; }
+    .tile.new { opacity: 0; }
+    .badge { position: absolute; top: 6px; padding: 3px 6px; border-radius: 5px; background: #f5c518; color: #000;
+      font-size: 12.5px; font-weight: 700; line-height: 1; box-shadow: 0 1px 4px rgba(0,0,0,.5); opacity: 0; }
+    .btn { position: absolute; top: 98px; height: 42px; border-radius: 42px; display: flex; align-items: center;
+      justify-content: center; font-size: 15px; font-weight: 500; white-space: nowrap; opacity: 0; }
+    #demo-btn-off { left: 1026px; width: 140px; background: rgba(255,255,255,.07); color: rgba(255,255,255,.92); }
+    #demo-btn-on { left: 1008px; width: 158px; background: #f5c518; color: #000; }
+    #demo-sorted { opacity: 0; }
+    #demo-cursor { position: absolute; left: 1320px; top: 780px; width: 34px; height: 34px; opacity: 0; }
+    .cap { position: absolute; left: 0; right: 0; top: 896px; display: flex; align-items: center;
+      justify-content: center; gap: 18px; font-size: 40px; font-weight: 400; letter-spacing: -0.01em; }
+    .cap .line { display: flex; gap: 11px; }
+    .cap .w, .cap .tag { opacity: 0; }
+    .tag { font-size: 20px; font-weight: 700; letter-spacing: .12em; padding: 7px 14px; border-radius: 8px; }
+    .tag-before { background: rgba(255,255,255,.12); color: rgba(255,255,255,.85); }
+    .tag-after { background: #f5c518; color: #000; }
+    .hl { color: #f5c518; font-weight: 700; }
+  </style>
+  <div id="root" data-composition-id="demo" data-width="1920" data-height="1080">
+    <div id="demo-wall"></div>
+    <div id="demo-window">
+      <div id="demo-bar"><i style="left:14px;background:#ff5f57"></i><i style="left:34px;background:#febc2e"></i><i style="left:54px;background:#28c840"></i>Stremio</div>
+      <div id="demo-viewport" data-layout-allow-overflow data-layout-allow-overlap>
+        <div id="demo-cam">
+          <div id="demo-content" data-layout-allow-overflow data-layout-allow-overlap data-layout-allow-occlusion>
+            <img id="demo-before" src="assets/before.png" alt="" />
+            <div id="demo-cover"></div>
+          <div class="tile" id="demo-t0" style="left:103px;top:175px;width:206px;height:319px;background-image:url(assets/before.png);background-position:-103px -175px;"></div>
+          <div class="tile" id="demo-t1" style="left:312px;top:175px;width:206px;height:319px;background-image:url(assets/before.png);background-position:-312px -175px;"><span class="badge" data-layout-allow-occlusion style="right:22px">★ 8.4</span></div>
+          <div class="tile" id="demo-t2" style="left:522px;top:175px;width:206px;height:319px;background-image:url(assets/before.png);background-position:-522px -175px;"><span class="badge" data-layout-allow-occlusion style="right:22px">★ 7.9</span></div>
+          <div class="tile" id="demo-t3" style="left:731px;top:175px;width:206px;height:319px;background-image:url(assets/before.png);background-position:-731px -175px;"></div>
+          <div class="tile" id="demo-t4" style="left:941px;top:175px;width:206px;height:319px;background-image:url(assets/before.png);background-position:-941px -175px;"><span class="badge" data-layout-allow-occlusion style="right:22px">★ 6.5</span></div>
+          <div class="tile" id="demo-t5" style="left:103px;top:521px;width:206px;height:319px;background-image:url(assets/before.png);background-position:-103px -521px;"><span class="badge" data-layout-allow-occlusion style="right:22px">★ 7.2</span></div>
+          <div class="tile" id="demo-t6" style="left:312px;top:521px;width:206px;height:319px;background-image:url(assets/before.png);background-position:-312px -521px;"><span class="badge" data-layout-allow-occlusion style="right:22px">★ 6.6</span></div>
+          <div class="tile" id="demo-t7" style="left:522px;top:521px;width:206px;height:319px;background-image:url(assets/before.png);background-position:-522px -521px;"><span class="badge" data-layout-allow-occlusion style="right:22px">★ 7.1</span></div>
+          <div class="tile" id="demo-t8" style="left:731px;top:521px;width:206px;height:319px;background-image:url(assets/before.png);background-position:-731px -521px;"><span class="badge" data-layout-allow-occlusion style="right:22px">★ 7.8</span></div>
+          <div class="tile" id="demo-t9" style="left:941px;top:521px;width:206px;height:319px;background-image:url(assets/before.png);background-position:-941px -521px;"></div>
+          <div class="tile" id="demo-t10" style="left:103px;top:868px;width:206px;height:319px;background-image:url(assets/before.png);background-position:-103px -868px;"><span class="badge" data-layout-allow-occlusion style="right:22px">★ 7.0</span></div>
+          <div class="tile" id="demo-t11" style="left:312px;top:868px;width:206px;height:319px;background-image:url(assets/before.png);background-position:-312px -868px;"><span class="badge" data-layout-allow-occlusion style="right:22px">★ 7.5</span></div>
+          <div class="tile" id="demo-t12" style="left:522px;top:868px;width:206px;height:319px;background-image:url(assets/before.png);background-position:-522px -868px;"><span class="badge" data-layout-allow-occlusion style="right:22px">★ 8.0</span></div>
+          <div class="tile" id="demo-t13" style="left:731px;top:868px;width:206px;height:319px;background-image:url(assets/before.png);background-position:-731px -868px;"><span class="badge" data-layout-allow-occlusion style="right:22px">★ 7.6</span></div>
+          <div class="tile" id="demo-t14" style="left:941px;top:868px;width:206px;height:319px;background-image:url(assets/before.png);background-position:-941px -868px;"><span class="badge" data-layout-allow-occlusion style="right:22px">★ 8.2</span></div>
+          <div class="tile new" id="demo-n5" style="left:103px;top:868px;width:206px;height:319px;background-image:url(assets/after-sorted.png);background-position:-103px -868px;"></div>
+          <div class="tile new" id="demo-n6" style="left:103px;top:175px;width:206px;height:319px;background-image:url(assets/after-sorted.png);background-position:-103px -175px;"></div>
+          <div class="tile new" id="demo-n7" style="left:103px;top:521px;width:206px;height:319px;background-image:url(assets/after-sorted.png);background-position:-103px -521px;"></div>
+          <div class="tile new" id="demo-n8" style="left:312px;top:868px;width:206px;height:319px;background-image:url(assets/after-sorted.png);background-position:-312px -868px;"></div>
+          <div class="tile new" id="demo-n9" style="left:522px;top:868px;width:206px;height:319px;background-image:url(assets/after-sorted.png);background-position:-522px -868px;"></div>
+          <div class="tile new" id="demo-n10" style="left:731px;top:521px;width:206px;height:319px;background-image:url(assets/after-sorted.png);background-position:-731px -521px;"></div>
+          <div class="tile new" id="demo-n11" style="left:312px;top:175px;width:206px;height:319px;background-image:url(assets/after-sorted.png);background-position:-312px -175px;"></div>
+          <div class="tile new" id="demo-n12" style="left:731px;top:175px;width:206px;height:319px;background-image:url(assets/after-sorted.png);background-position:-731px -175px;"></div>
+          <div class="tile new" id="demo-n13" style="left:522px;top:175px;width:206px;height:319px;background-image:url(assets/after-sorted.png);background-position:-522px -175px;"></div>
+          <div class="tile new" id="demo-n14" style="left:312px;top:521px;width:206px;height:319px;background-image:url(assets/after-sorted.png);background-position:-312px -521px;"></div>
+            <div class="btn" id="demo-btn-off">★ Sort by IMDb</div>
+            <div class="btn" id="demo-btn-on">★ Sorted by IMDb</div>
+            <img id="demo-sorted" src="assets/after-sorted.png" alt="" />
+            <svg id="demo-cursor" viewBox="0 0 24 24"><path d="M4 2l15 11-6.5 1.2L16 21l-3 1.4-3.4-6.8L4 19z" fill="#fff" stroke="#000" stroke-width="1.4" stroke-linejoin="round"/></svg>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="cap" id="demo-cap1"><span class="tag tag-before">BEFORE</span><span class="line"><span class="w">Stremio's</span> <span class="w">Discover</span> <span class="w">tab:</span> <span class="w">no</span> <span class="w">ratings</span></span></div>
+    <div class="cap" id="demo-cap2"><span class="tag tag-after">AFTER</span><span class="line"><span class="w">IMDb</span> <span class="w">rating</span> <span class="w">on</span> <span class="w">every</span> <span class="w">poster</span></span></div>
+    <div class="cap" id="demo-cap3"><span class="tag tag-after">AFTER</span><span class="line"><span class="w">One</span> <span class="w">click</span> <span class="w">to</span> <span class="w">sort</span> <span class="w">by</span> <span class="w">IMDb</span> <span class="w">rating</span></span></div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    const wordsIn = (cap, at) => {
+      tl.fromTo(cap + ' .tag', { opacity: 0, filter: 'blur(6px)' }, { opacity: 1, filter: 'blur(0px)', duration: 0.16, ease: 'power4.out' }, at);
+      gsap.utils.toArray(cap + ' .w').forEach((w, i) =>
+        tl.fromTo(w, { opacity: 0, filter: 'blur(6px)' }, { opacity: 1, filter: 'blur(0px)', duration: 0.13, ease: 'power4.out' }, at + 0.08 + i * 0.067));
+    };
+    const capOut = (cap, at) =>
+      tl.to([cap + ' .tag', cap + ' .w'], { opacity: 0, filter: 'blur(8px)', duration: 0.18, ease: 'power2.in' }, at);
+
+    // 1. The app window opens.
+    tl.fromTo('#demo-window', { opacity: 0.55, scale: 0.9, filter: 'blur(10px)' },
+      { opacity: 1, scale: 1, filter: 'blur(0px)', duration: 0.9, ease: 'expo.out' }, 0.1);
+    wordsIn('#demo-cap1', 0.7);
+    capOut('#demo-cap1', 2.3);
+
+    // 2. Punch in on the posters; IMDb badges land one by one.
+    tl.fromTo('#demo-cam', { scale: 1 }, { scale: 1.75, duration: 0.7, ease: 'power2.inOut', transformOrigin: '182px 301px' }, 2.25);
+    gsap.utils.toArray('#demo-content .tile .badge').forEach((el, i) =>
+      tl.fromTo(el, { opacity: 0, scale: 0.35 }, { opacity: 1, scale: 1, duration: 0.45, ease: 'expo.out', transformOrigin: '100% 0%' }, 2.85 + i * 0.07));
+    tl.fromTo('#demo-btn-off', { opacity: 0, filter: 'blur(8px)' }, { opacity: 1, filter: 'blur(0px)', duration: 0.2, ease: 'power4.out' }, 3.3);
+    wordsIn('#demo-cap2', 2.95);
+    tl.to('#demo-cam', { scale: 1, duration: 0.6, ease: 'power2.inOut' }, 4.45);
+    capOut('#demo-cap2', 4.6);
+
+    // 3. Click "Sort by IMDb".
+    wordsIn('#demo-cap3', 4.85);
+    tl.fromTo('#demo-cursor', { opacity: 0, x: 0, y: 0 }, { opacity: 1, duration: 0.15 }, 4.9);
+    tl.to('#demo-cursor', { x: -228, y: -665, duration: 0.8, ease: 'power2.inOut' }, 4.9);
+    tl.to('#demo-btn-off', { scale: 0.94, duration: 0.07, ease: 'power2.in' }, 5.72);
+    tl.to('#demo-cursor', { scale: 0.88, duration: 0.07, ease: 'power2.in' }, 5.72);
+    tl.to('#demo-cursor', { scale: 1, duration: 0.14, ease: 'power2.out' }, 5.79);
+    tl.to('#demo-btn-off', { opacity: 0, duration: 0.12 }, 5.8);
+    tl.fromTo('#demo-btn-on', { opacity: 0, scale: 0.94 }, { opacity: 1, scale: 1, duration: 0.25, ease: 'power3.out' }, 5.8);
+
+    // 4. Posters re-sort by rating.
+    tl.to('#demo-cover', { opacity: 1, duration: 0.25, ease: 'power2.out' }, 5.95);
+    tl.to('#demo-t1', { x: 629, y: 0, duration: 0.95, ease: 'power3.inOut' }, 5.950);
+    tl.to('#demo-t2', { x: 209, y: 693, duration: 0.95, ease: 'power3.inOut' }, 5.985);
+    tl.to('#demo-t8', { x: 210, y: 347, duration: 0.95, ease: 'power3.inOut' }, 6.020);
+    tl.to('#demo-t12', { x: 419, y: -347, duration: 0.95, ease: 'power3.inOut' }, 6.055);
+    tl.to('#demo-t14', { x: -419, y: -347, duration: 0.95, ease: 'power3.inOut' }, 6.090);
+    tl.to('#demo-t0', { y: 460, opacity: 0, duration: 0.6, ease: 'power3.in' }, 6.05);
+    tl.to('#demo-t3', { y: 460, opacity: 0, duration: 0.6, ease: 'power3.in' }, 6.07);
+    tl.to('#demo-t4', { y: 460, opacity: 0, duration: 0.6, ease: 'power3.in' }, 6.09);
+    tl.to('#demo-t5', { y: 460, opacity: 0, duration: 0.6, ease: 'power3.in' }, 5.95);
+    tl.to('#demo-t6', { y: 460, opacity: 0, duration: 0.6, ease: 'power3.in' }, 5.97);
+    tl.to('#demo-t7', { y: 460, opacity: 0, duration: 0.6, ease: 'power3.in' }, 5.99);
+    tl.to('#demo-t9', { y: 460, opacity: 0, duration: 0.6, ease: 'power3.in' }, 6.01);
+    tl.to('#demo-t10', { y: 460, opacity: 0, duration: 0.6, ease: 'power3.in' }, 6.03);
+    tl.to('#demo-t11', { y: 460, opacity: 0, duration: 0.6, ease: 'power3.in' }, 6.05);
+    tl.to('#demo-t13', { y: 460, opacity: 0, duration: 0.6, ease: 'power3.in' }, 6.07);
+    tl.fromTo('#demo-n5', { y: 460, opacity: 0 }, { y: 0, opacity: 1, duration: 0.95, ease: 'power3.out' }, 6.275);
+    tl.fromTo('#demo-n6', { y: 460, opacity: 0 }, { y: 0, opacity: 1, duration: 0.95, ease: 'power3.out' }, 6.310);
+    tl.fromTo('#demo-n7', { y: 460, opacity: 0 }, { y: 0, opacity: 1, duration: 0.95, ease: 'power3.out' }, 6.345);
+    tl.fromTo('#demo-n8', { y: 460, opacity: 0 }, { y: 0, opacity: 1, duration: 0.95, ease: 'power3.out' }, 6.380);
+    tl.fromTo('#demo-n9', { y: 460, opacity: 0 }, { y: 0, opacity: 1, duration: 0.95, ease: 'power3.out' }, 6.415);
+    tl.fromTo('#demo-n10', { y: 460, opacity: 0 }, { y: 0, opacity: 1, duration: 0.95, ease: 'power3.out' }, 6.450);
+    tl.fromTo('#demo-n11', { y: 460, opacity: 0 }, { y: 0, opacity: 1, duration: 0.95, ease: 'power3.out' }, 6.485);
+    tl.fromTo('#demo-n12', { y: 460, opacity: 0 }, { y: 0, opacity: 1, duration: 0.95, ease: 'power3.out' }, 6.520);
+    tl.fromTo('#demo-n13', { y: 460, opacity: 0 }, { y: 0, opacity: 1, duration: 0.95, ease: 'power3.out' }, 6.555);
+    tl.fromTo('#demo-n14', { y: 460, opacity: 0 }, { y: 0, opacity: 1, duration: 0.95, ease: 'power3.out' }, 6.590);
+    tl.to('#demo-cursor', { opacity: 0, duration: 0.2 }, 6.2);
+    tl.to('#demo-sorted', { opacity: 1, duration: 0.3, ease: 'power1.inOut' }, 7.35);
+    capOut('#demo-cap3', 8.6);
+
+    // 5. Hand off to the end card.
+    tl.to('#demo-window', { opacity: 0, scale: 0.94, filter: 'blur(12px)', duration: 0.45, ease: 'power3.in' }, 8.9);
+    window.__timelines['demo'] = tl;
+  </script>
+</template>

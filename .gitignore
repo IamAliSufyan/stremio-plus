@@ -3,3 +3,7 @@ helper.log
 node_modules/
 *.log
 build/
+demo/video/.hyperframes/
+demo/video/.thumbnails/
+demo/video/renders/
+demo/video/assets/

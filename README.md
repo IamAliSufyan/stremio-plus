@@ -9,6 +9,34 @@ It extends Stremio's own Discover screen. It isn't a separate catalog addon, and
 
 ![platform](https://img.shields.io/badge/platform-macOS-lightgrey) ![stremio](https://img.shields.io/badge/Stremio-5.x-7b5bf5) ![license](https://img.shields.io/badge/license-MIT-green)
 
+## Demo
+
+![Stremio IMDb Ratings demo: IMDb badges appear on every poster in Stremio Discover, then one click sorts by IMDb rating](docs/images/demo.gif)
+
+▶️ [Watch the full-quality video (MP4, 13 s)](docs/media/stremio-imdb-demo.mp4)
+
+## Before and after
+
+All screenshots are of the real Stremio Discover screen (Movies → Popular).
+
+### Before: Stremio without the mod
+
+No IMDb ratings anywhere in Discover. You have to open each title to see its rating.
+
+![Before: Stremio Discover with no IMDb ratings on the posters](docs/images/before.png)
+
+### After: IMDb rating on every poster
+
+Each poster shows its IMDb rating in the top-right corner, and a **★ Sort by IMDb** button appears next to the filters. Titles with no rating yet (unreleased ones) show no badge.
+
+![After: Stremio Discover with a yellow IMDb rating badge on each poster](docs/images/after.png)
+
+### After: sorted by IMDb rating
+
+One click on **★ Sort by IMDb** puts the highest-rated titles first: The Shawshank Redemption (9.3), The Lord of the Rings (8.9), Inception (8.8), and so on.
+
+![After: Stremio Discover sorted by IMDb rating, highest first](docs/images/after-sorted.png)
+
 ---
 
 ## Features
@@ -107,9 +135,14 @@ launchctl bootout gui/$(id -u)/io.github.iamalisufyan.stremio-imdb-ratings.watch
 - **macOS only** for now. The scripts would work on Windows or Linux Stremio 5 if launched with `--webui-url`, but there's no launcher for those yet.
 - Works with any catalog addon that includes `imdbRating` in its responses. Most Cinemeta-based catalogs do.
 
+## Screenshots and demo video
+
+- `demo/capture.mjs` takes the screenshots from the real Stremio web UI with headless Chrome (run `node demo/capture.mjs` while Stremio IMDb is open).
+- `demo/make-video.mjs` builds the demo video's scene from those screenshots. The video itself is a [HyperFrames](https://hyperframes.heygen.com) project in `demo/video`.
+
 ## Disclaimer
 
-Not affiliated with, endorsed by, or connected to Stremio or IMDb. "Stremio" and "IMDb" are trademarks of their respective owners. This project doesn't provide, host or link to any media content.
+Not affiliated with, endorsed by, or connected to Stremio or IMDb. "Stremio" and "IMDb" are trademarks of their respective owners. This project doesn't provide, host or link to any media content. Movie posters in the screenshots and demo video belong to their respective owners and appear only to show how the Stremio interface looks.
 
 ## License
 
