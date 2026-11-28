@@ -13,6 +13,7 @@ cleanup_old() { rm -rf "$HOME/Applications/$APP_NAME" "$HOME/Library/Application
 
 if [[ "${1:-}" == "--uninstall" ]]; then
   bash scripts/install-watcher.sh --remove
+  bash scripts/stremio-icon.sh remove
   stop_helper
   cleanup_old
   rm -rf "/Applications/$APP_NAME" "$HOME/Library/Logs/StremioIMDb.log"
@@ -26,6 +27,9 @@ cleanup_old
 rm -rf "/Applications/$APP_NAME"
 cp -R "build/$APP_NAME" /Applications/
 bash scripts/install-watcher.sh "/Applications/$APP_NAME"   # opening plain Stremio also loads the mod
+for s in /Applications/Stremio.app "$HOME/Applications/Stremio.app"; do   # our icon on Stremio
+  [[ -d "$s" ]] && bash scripts/stremio-icon.sh set "$s" "/Applications/$APP_NAME" && break
+done
 # Make Finder, Launchpad and Spotlight pick up the new app and its icon right away.
 touch "/Applications/$APP_NAME"
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "/Applications/$APP_NAME" 2>/dev/null || true

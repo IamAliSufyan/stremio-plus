@@ -1,12 +1,15 @@
-// Usage: swift make-icon.swift <Stremio.icns> <output.iconset>
+// Usage: swift make-icon.swift <Stremio.icns> <output.iconset> [--rounded]
+// --rounded draws the icon on the standard macOS icon shape with transparent
+// margins, for use as a custom Finder/Dock icon (which macOS doesn't mask).
 // Makes a full-bleed icon from Stremio's app icon (so macOS 26+ applies its own
 // rounded mask instead of placing the icon on a light plate) and adds a yellow
 // IMDb badge at the bottom-right.
 import AppKit
 
 let args = CommandLine.arguments
-guard args.count == 3, let base = NSImage(contentsOfFile: args[1]) else {
-    FileHandle.standardError.write("usage: make-icon.swift <icns> <iconset>\n".data(using: .utf8)!)
+let rounded = args.count == 4 && args[3] == "--rounded"
+guard args.count == 3 || rounded, let base = NSImage(contentsOfFile: args[1]) else {
+    FileHandle.standardError.write("usage: make-icon.swift <icns> <iconset> [--rounded]\n".data(using: .utf8)!)
     exit(1)
 }
 let outDir = args[2]
@@ -71,7 +74,16 @@ func render(_ size: Int) -> Data {
         let t = text.size()
         text.draw(at: NSPoint(x: badge.midX - t.width / 2, y: badge.midY - t.height / 2))
     }
-    return rep.representation(using: .png, properties: [:])!
+    guard rounded else { return rep.representation(using: .png, properties: [:])! }
+    // Standard macOS icon grid: an 824/1024 rounded square, centred.
+    let shaped = bitmap(size) { s in
+        let inset = NSRect(x: s * 0.0977, y: s * 0.0977, width: s * 0.8047, height: s * 0.8047)
+        NSBezierPath(roundedRect: inset, xRadius: inset.width * 0.225, yRadius: inset.width * 0.225).addClip()
+        let image = NSImage(size: NSSize(width: s, height: s))
+        image.addRepresentation(rep)
+        image.draw(in: inset)
+    }
+    return shaped.representation(using: .png, properties: [:])!
 }
 
 for (name, px) in [("16x16", 16), ("16x16@2x", 32), ("32x32", 32), ("32x32@2x", 64),

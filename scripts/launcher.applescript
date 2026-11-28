@@ -35,6 +35,9 @@ on run
 	set resourcesDir to (POSIX path of (path to me)) & "Contents/Resources/"
 	do shell script "/bin/bash " & quoted form of (resourcesDir & "install-watcher.sh") & " " & ¬
 		quoted form of (POSIX path of (path to me)) & " >/dev/null 2>&1 || true"
+	-- Show our icon on Stremio itself, so it's clear the modded Stremio is running.
+	do shell script "/bin/bash " & quoted form of (resourcesDir & "stremio-icon.sh") & " set " & ¬
+		quoted form of stremioPath & " " & quoted form of (POSIX path of (path to me)) & " >/dev/null 2>&1 || true"
 
 	-- Start the helper unless it is already running.
 	set helperJs to (POSIX path of (path to me)) & "Contents/Resources/helper/server.js"

@@ -16,7 +16,8 @@
 - **★ IMDb rating on every poster:** Board (home), Discover, Library and Search, for movies and series.
 - **★ Sort by IMDb** button next to Discover's filters, highest rated first. Click again for Stremio's normal order.
 - **Works from the normal Stremio icon.** After setup, open Stremio as usual (Dock, Launchpad, Spotlight) and the mod loads by itself.
-- **Safe and easy to undo.** The Stremio app itself is never modified, and ratings come from data Stremio already loads. No API keys, no accounts, nothing sent anywhere.
+- **You can tell it's modded.** While the mod is installed, Stremio shows the Stremio IMDb icon (Stremio's icon with an IMDb badge) in the Dock and Finder.
+- **Safe and easy to undo.** Stremio's code and signature are never modified (the icon is a standard Finder custom icon), and ratings come from data Stremio already loads. No API keys, no accounts, nothing sent anywhere.
 
 ## Install
 
@@ -88,13 +89,13 @@ If you installed from the terminal:
 ./install.sh --uninstall
 ```
 
-If you installed from the DMG, drag **Stremio IMDb** from Applications to the Trash. Then run this to remove its small background login item:
+If you installed from the DMG, drag **Stremio IMDb** from Applications to the Trash. Within a second, the background helper puts Stremio's original icon back and stops itself. To also remove its small login item:
 
 ```bash
 launchctl bootout gui/$(id -u)/io.github.iamalisufyan.stremio-imdb-ratings.watcher; rm ~/Library/LaunchAgents/io.github.iamalisufyan.stremio-imdb-ratings.watcher.plist
 ```
 
-Stremio itself is never modified, so after uninstalling it works exactly as before.
+Uninstalling also puts Stremio's original icon back. Stremio's code was never modified, so it works exactly as before.
 
 ## Troubleshooting
 
@@ -119,6 +120,7 @@ Stremio 5 for macOS is a native shell that shows the official web UI from `web.s
 - The **Stremio IMDb** app (an AppleScript launcher built by `build.sh` from `scripts/launcher.applescript`) checks that Stremio 5 is installed, starts the helper with Stremio's own Node.js, and opens Stremio with `--webui-url=http://127.0.0.1:11480/`.
 - A LaunchAgent (`scripts/watcher.sh`) checks once a second whether Stremio is running without the mod and, if so, reopens it with the mod. It isn't installed when the app runs straight from the DMG.
 - The helper shuts itself down about a minute after Stremio is closed.
+- `scripts/stremio-icon.sh` sets the Stremio IMDb icon on Stremio as a Finder custom icon (the same as pasting one in **Get Info**). It leaves a custom icon you set yourself alone, and it runs again after Stremio updates, since an update resets the icon.
 - The app icon is generated at build time from your installed Stremio icon (`scripts/make-icon.swift`). No Stremio artwork is stored in this repo.
 
 ## Privacy and security

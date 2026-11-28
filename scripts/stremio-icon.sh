@@ -1,0 +1,41 @@
+#!/bin/bash
+# Shows the Stremio IMDb icon on Stremio itself, so it's clear the modded
+# Stremio is running. Uses a Finder custom icon (like pasting one in Get Info):
+# Stremio's own files and signature are left untouched. Stremio updates remove
+# the custom icon; the launcher sets it again on the next start.
+# Usage: stremio-icon.sh set <Stremio.app> <Stremio IMDb.app>
+#        stremio-icon.sh remove [Stremio.app]
+MARK="io.github.iamalisufyan.stremio-imdb-ratings.icon"
+
+set_icon() {   # $1 = Stremio.app, $2 = icns file or "" to remove
+  /usr/bin/osascript -l JavaScript - "$1" "$2" >/dev/null 2>&1 <<'EOF'
+ObjC.import('AppKit');
+function run(argv) {
+  var image = argv[1] ? $.NSImage.alloc.initWithContentsOfFile(argv[1]) : $();
+  return $.NSWorkspace.sharedWorkspace.setIconForFileOptions(image, argv[0], 0);
+}
+EOF
+}
+
+case "${1:-}" in
+  set)
+    STREMIO="${2%/}"; APP="${3%/}"
+    case "$APP" in /Volumes/*) exit 0 ;; esac            # running from the DMG: don't change anything
+    ICNS="$APP/Contents/Resources/stremio-icon.icns"
+    [[ -d "$STREMIO" && -f "$ICNS" ]] || exit 0
+    # Already ours and still in place: nothing to do.
+    if xattr -p "$MARK" "$STREMIO" >/dev/null 2>&1 && [[ -f "$STREMIO/Icon"$'\r' ]]; then exit 0; fi
+    # Respect a custom icon the user set themselves.
+    if [[ -f "$STREMIO/Icon"$'\r' ]] && ! xattr -p "$MARK" "$STREMIO" >/dev/null 2>&1; then exit 0; fi
+    set_icon "$STREMIO" "$ICNS" && xattr -w "$MARK" 1 "$STREMIO"
+    ;;
+  remove)
+    for STREMIO in ${2:+"${2%/}"} /Applications/Stremio.app "$HOME/Applications/Stremio.app"; do
+      if [[ -d "$STREMIO" ]] && xattr -p "$MARK" "$STREMIO" >/dev/null 2>&1; then
+        set_icon "$STREMIO" "" ; xattr -d "$MARK" "$STREMIO" 2>/dev/null
+      fi
+    done
+    ;;
+  *) echo "usage: stremio-icon.sh set <Stremio.app> <Stremio IMDb.app> | remove [Stremio.app]" >&2; exit 1 ;;
+esac
+exit 0

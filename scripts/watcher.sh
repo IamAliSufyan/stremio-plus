@@ -6,7 +6,15 @@ APP="$1"
 MOD_FLAG="--webui-url=http://127.0.0.1:11480/"
 
 while sleep 1; do
-  [ -d "$APP" ] || exit 0                                     # app was removed: stop
+  if [ ! -d "$APP" ]; then                                    # app was removed: undo our icon on Stremio, stop
+    MARK=io.github.iamalisufyan.stremio-imdb-ratings.icon
+    for S in /Applications/Stremio.app "$HOME/Applications/Stremio.app"; do
+      xattr -p "$MARK" "$S" >/dev/null 2>&1 || continue
+      /usr/bin/osascript -l JavaScript -e "ObjC.import('AppKit'); \$.NSWorkspace.sharedWorkspace.setIconForFileOptions(\$(), '$S', 0)" >/dev/null 2>&1
+      xattr -d "$MARK" "$S" 2>/dev/null
+    done
+    exit 0
+  fi
   pgrep -xq Stremio || continue                               # Stremio not running
   pgrep -fq -- "$MOD_FLAG" && continue                        # already running with the mod
   pgrep -fq "Stremio IMDb.app/Contents/MacOS/applet" && continue   # launcher already busy
