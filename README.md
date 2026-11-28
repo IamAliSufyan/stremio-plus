@@ -145,7 +145,9 @@ Stremio 5 for macOS is a native shell that shows the official web UI from `web.s
 
 ## Disclaimer
 
-Not affiliated with, endorsed by, or connected to Stremio or IMDb. "Stremio" and "IMDb" are trademarks of their respective owners. This project doesn't provide, host or link to any media content. Movie posters in the screenshots and demo video belong to their respective owners and appear only to show how the Stremio interface looks.
+Not affiliated with, endorsed by, or connected to Stremio or IMDb. "Stremio" and "IMDb" are trademarks of their respective owners. This project doesn't provide, host, find or link to any media content. It only makes Stremio's own download feature easier to use. Movie posters in the screenshots and demo video belong to their respective owners and appear only to show how the Stremio interface looks.
+
+**Download only content you have the right to download.** You're responsible for following the copyright law where you live. Torrent sources also upload to other people while they stream or download.
 
 ## License
 
