@@ -285,7 +285,14 @@
 
   function tidyLine(line) {
     var parts = line.split(SOURCE_RE);
-    if (parts.length < 2) return '<div class="imdbmod-sr-line">' + esc(line) + '</div>';
+    if (parts.length < 2) {
+      // Language flags: drop the " / " between them and just space them out.
+      if (/[\u{1F1E6}-\u{1F1FF}]{2}/u.test(line)) {
+        return '<div class="imdbmod-sr-flags">' + line.split('/').map(function (t) { return t.trim(); }).filter(Boolean)
+          .map(function (t) { return '<span>' + esc(t) + '</span>'; }).join('') + '</div>';
+      }
+      return '<div class="imdbmod-sr-line">' + esc(line) + '</div>';
+    }
     var html = parts[0].trim() ? '<span class="imdbmod-sr-chip">' + esc(parts[0].trim()) + '</span>' : '';
     for (var i = 1; i < parts.length; i += 2) {
       var icon = SOURCE_ICONS[parts[i].replace('\uFE0F', '')];
@@ -552,6 +559,7 @@
     '.imdbmod-sr-desc { margin-top: .35rem; font-size: .9rem; line-height: 1.45; color: var(--foreground-color-secondary, #cac4d0); overflow-wrap: anywhere; }',
     '.imdbmod-sr-chips { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1rem; margin-top: .3rem; }',
     '.imdbmod-sr-chip { display: inline-flex; align-items: center; gap: .35rem; white-space: nowrap; color: var(--foreground-color-primary, #fff); opacity: .85; }',
+    '.imdbmod-sr-flags { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .6em; margin-top: .3rem; }',
     '.imdbmod-sr-chip svg { width: 1em; height: 1em; flex: none; opacity: .65; }',
     // The glyph box is exactly the size of Stremio's other player icons; while downloading,
     // the ring fills that box and a smaller arrow / pause / tick sits inside it.
