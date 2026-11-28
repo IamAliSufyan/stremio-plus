@@ -338,12 +338,12 @@
     var texts = rows.map(rowText);
     var chips = FILTERS.filter(function (f) {
       return filterOn.indexOf(f.id) >= 0 || texts.some(function (t) { return f.re.test(t); });
-    }).map(function (f) { return { id: f.id, label: f.label }; });
+    }).map(function (f) { return { id: f.id, label: f.label, group: f.group === 'res' ? 'Quality' : 'Video' }; });
     var flags = {};
     texts.forEach(function (t) { (t.match(FLAG_RE) || []).forEach(function (fl) { flags[fl] = (flags[fl] || 0) + 1; }); });
     filterOn.forEach(function (id) { if (/^lang:/.test(id)) flags[id.slice(5)] = flags[id.slice(5)] || 0; });
-    Object.keys(flags).sort(function (a, b) { return flags[b] - flags[a]; }).slice(0, 8).forEach(function (fl) {
-      chips.push({ id: 'lang:' + fl, label: fl, lang: true });
+    Object.keys(flags).sort(function (a, b) { return flags[b] - flags[a]; }).slice(0, 16).forEach(function (fl) {
+      chips.push({ id: 'lang:' + fl, label: fl, lang: true, group: 'Language' });
     });
     return chips;
   }
@@ -370,28 +370,58 @@
         if (ok) shown++;
         if (ok) row.removeAttribute('data-imdbmod-filtered'); else row.setAttribute('data-imdbmod-filtered', '');
       });
-      // Chips: rebuild only when the set changes, so the search box keeps focus.
+      // Rebuild the dropdown and the active row only when they change, so focus stays put.
       var chips = chipsFor(rows);
       var sig = chips.map(function (c) { return c.id + (filterOn.indexOf(c.id) >= 0 ? '*' : ''); }).join('|');
-      var box = bar.querySelector('.imdbmod-srcfilter-chips');
-      if (box.getAttribute('data-sig') !== sig) {
-        box.setAttribute('data-sig', sig);
-        box.innerHTML = chips.map(function (c) {
-          var on = filterOn.indexOf(c.id) >= 0;
-          return '<button type="button" class="imdbmod-srcfilter-chip' + (c.lang ? ' imdbmod-srcfilter-lang' : '') + '" data-filter="' + esc(c.id) + '" aria-pressed="' + on + '"' +
-            (c.lang ? ' title="Audio or subtitles in this language"' : '') + '>' + esc(c.label) + '</button>';
-        }).join('');
+      var list = bar.querySelector('.imdbmod-srcfilter-list');
+      if (list.getAttribute('data-sig') !== sig) {
+        list.setAttribute('data-sig', sig);
+        list.innerHTML = ['Quality', 'Video', 'Language'].map(function (g) {
+          var inGroup = chips.filter(function (c) { return c.group === g; });
+          if (!inGroup.length) return '';
+          return '<div class="imdbmod-srcfilter-group"><p>' + g + '</p><div class="imdbmod-srcfilter-chips">' + inGroup.map(function (c) {
+            var on = filterOn.indexOf(c.id) >= 0;
+            return '<button type="button" class="imdbmod-srcfilter-chip' + (c.lang ? ' imdbmod-srcfilter-lang' : '') + '" data-filter="' + esc(c.id) + '" aria-pressed="' + on + '"' +
+              (c.lang ? ' title="Audio or subtitles in this language"' : '') + '>' + esc(c.label) + '</button>';
+          }).join('') + '</div></div>';
+        }).join('') || '<p class="imdbmod-srcfilter-none">Nothing to filter by in these sources.</p>';
       }
-      var active = filterOn.length || searchText.trim();
-      var note = bar.querySelector('.imdbmod-srcfilter-note');
-      var text = !active ? '' : shown ? 'Showing ' + shown + ' of ' + rows.length : 'No sources match';
-      if (note.getAttribute('data-text') !== text) {
-        note.setAttribute('data-text', text);
-        note.innerHTML = text ? '<span>' + esc(text) + '</span><button type="button" class="imdbmod-srcfilter-clear" data-filter-clear>Clear filters</button>' : '';
+      var count = bar.querySelector('.imdbmod-srcfilter-count');
+      count.textContent = filterOn.length ? String(filterOn.length) : '';
+      bar.querySelector('.imdbmod-srcfilter-toggle').classList.toggle('imdbmod-on', filterOn.length > 0);
+
+      // One thin line while filtering: the active chips (click to remove), the count and Clear.
+      var activeText = !(filterOn.length || searchText.trim()) ? '' : shown ? shown + ' of ' + rows.length : 'No matches';
+      var activeSig = filterOn.join('|') + '#' + activeText;
+      var line = bar.querySelector('.imdbmod-srcfilter-active');
+      if (line.getAttribute('data-sig') !== activeSig) {
+        line.setAttribute('data-sig', activeSig);
+        line.innerHTML = !activeText ? '' : '<div class="imdbmod-srcfilter-tags">' + filterOn.map(function (id) {
+          var f = FILTERS.filter(function (x) { return x.id === id; })[0];
+          var label = f ? f.label : id.slice(5);
+          return '<button type="button" class="imdbmod-srcfilter-tag" data-filter="' + esc(id) + '" title="Remove this filter">' + esc(label) + '<span aria-hidden="true">×</span></button>';
+        }).join('') + '</div><span class="imdbmod-srcfilter-shown">' + esc(activeText) + '</span>' +
+          '<button type="button" class="imdbmod-srcfilter-clear" data-filter-clear>Clear</button>';
       }
     });
   }
+  function closeFilterLists(except) {
+    document.querySelectorAll('.imdbmod-srcfilter.imdbmod-open').forEach(function (b) {
+      if (b === except) return;
+      b.classList.remove('imdbmod-open');
+      b.querySelector('.imdbmod-srcfilter-toggle').setAttribute('aria-expanded', 'false');
+    });
+  }
   function onFilterClick(e) {
+    var bar = e.currentTarget;
+    var toggle = e.target.closest('.imdbmod-srcfilter-toggle');
+    if (toggle) {
+      var open = !bar.classList.contains('imdbmod-open');
+      closeFilterLists(bar);
+      bar.classList.toggle('imdbmod-open', open);
+      toggle.setAttribute('aria-expanded', String(open));
+      return;
+    }
     var chip = e.target.closest('[data-filter]');
     if (chip) {
       var id = chip.getAttribute('data-filter');
@@ -404,14 +434,27 @@
     } else return;
     try { localStorage.setItem(FILTER_KEY, JSON.stringify(filterOn)); } catch (err) {}
     applyFilters();
+    var again = chip && bar.querySelector('.imdbmod-srcfilter-list [data-filter="' + chip.getAttribute('data-filter') + '"]');
+    if (again && bar.classList.contains('imdbmod-open')) again.focus({ preventScroll: true });
   }
+  document.addEventListener('mousedown', function (e) {
+    var open = document.querySelector('.imdbmod-srcfilter.imdbmod-open');
+    if (open && !open.contains(e.target)) closeFilterLists();
+  }, true);
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && document.querySelector('.imdbmod-srcfilter.imdbmod-open')) { e.stopPropagation(); closeFilterLists(); }
+  }, true);
+
   function makeFilterBar() {
     var bar = document.createElement('div');
     bar.className = 'imdbmod-srcfilter';
     bar.innerHTML = '<label class="imdbmod-srcfilter-search">' +
       '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>' +
-      '<input type="search" placeholder="Search sources" aria-label="Search sources" spellcheck="false"></label>' +
-      '<div class="imdbmod-srcfilter-chips"></div><div class="imdbmod-srcfilter-note"></div>';
+      '<input type="search" placeholder="Search sources" aria-label="Search sources" spellcheck="false">' +
+      '<button type="button" class="imdbmod-srcfilter-toggle" aria-haspopup="true" aria-expanded="false" title="Filters">' +
+      '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18l-7 8.5V19l-4 2v-7.5z"/></svg>' +
+      '<span>Filters</span><b class="imdbmod-srcfilter-count"></b></button></label>' +
+      '<div class="imdbmod-srcfilter-list" role="group" aria-label="Filters"></div><div class="imdbmod-srcfilter-active"></div>';
     var input = bar.querySelector('input');
     input.value = searchText;
     input.addEventListener('input', function () { searchText = input.value; applyFilters(); });
@@ -816,23 +859,40 @@
     '.imdbmod-srcsort-option { display: flex; align-items: center; height: 3rem; padding: 1rem; font-size: var(--font-size-normal, 1rem); cursor: pointer; outline: none; }',
     '.imdbmod-srcsort-option span { flex: 1; }',
     '[data-imdbmod-filtered] { display: none !important; }',
-    '.imdbmod-srcfilter { display: flex; flex-direction: column; gap: .6rem; margin-top: .75rem; overflow: visible !important; }',
-    '.imdbmod-srcfilter-search { display: flex; align-items: center; gap: .6rem; height: 3rem; padding: 0 1.125rem; border-radius: 2.5rem; cursor: text;',
+    '.imdbmod-srcfilter { position: relative; z-index: 19; display: flex; flex-direction: column; gap: .5rem; margin-top: .6rem; overflow: visible !important; }',
+    '.imdbmod-srcfilter-search { display: flex; align-items: center; gap: .6rem; height: 3rem; padding: 0 .375rem 0 1.125rem; border-radius: 2.5rem; cursor: text;',
     '  background-color: var(--surface-background-color, rgba(255,255,255,.05)); color: var(--foreground-color-secondary, #cac4d0); }',
     '.imdbmod-srcfilter-search:focus-within { box-shadow: inset 0 0 0 2px var(--accent-color, #7b5bf5); }',
-    '.imdbmod-srcfilter-search svg { width: 1.1rem; height: 1.1rem; flex: none; opacity: .7; }',
+    '.imdbmod-srcfilter-search > svg { width: 1.1rem; height: 1.1rem; flex: none; opacity: .7; }',
     '.imdbmod-srcfilter-search input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--foreground-color-primary, #fff); font: inherit; font-size: .875rem; }',
     '.imdbmod-srcfilter-search input::placeholder { color: var(--foreground-color-secondary, #cac4d0); opacity: .7; }',
+    '.imdbmod-srcfilter-toggle { flex: none; display: flex; align-items: center; gap: .4rem; height: 2.25rem; padding: 0 .8rem; border: 0; border-radius: 2rem; cursor: pointer;',
+    '  background: transparent; color: var(--foreground-color-primary, #fff); font: inherit; font-size: .8rem; font-weight: 600; }',
+    '.imdbmod-srcfilter-toggle svg { width: 1rem; height: 1rem; }',
+    '.imdbmod-srcfilter-toggle:hover, .imdbmod-srcfilter-toggle:focus-visible, .imdbmod-open .imdbmod-srcfilter-toggle { background-color: color-mix(in srgb, var(--foreground-color-primary, #fff) 10%, transparent); outline: none; }',
+    '.imdbmod-srcfilter-count:empty { display: none; }',
+    '.imdbmod-srcfilter-count { min-width: 1.15rem; height: 1.15rem; padding: 0 .3rem; border-radius: 1rem; background: var(--accent-color, #7b5bf5); color: #fff; font-size: .7rem; line-height: 1.15rem; text-align: center; }',
+    '.imdbmod-srcfilter-list { display: none; position: absolute; left: 0; right: 0; top: 3.25rem; z-index: 10; max-height: 21rem; overflow: auto; padding: .5rem 1rem 1rem;',
+    '  border-radius: var(--border-radius, .75rem); background-color: var(--modal-background-color, #0f0d20); box-shadow: var(--outer-glow, 0 0 1rem rgba(0,0,0,.5)); }',
+    '.imdbmod-srcfilter.imdbmod-open .imdbmod-srcfilter-list { display: block; }',
+    '.imdbmod-srcfilter-group p { margin: .6rem 0 .45rem; font-size: .75rem; font-weight: 600; color: var(--foreground-color-secondary, #cac4d0); }',
+    '.imdbmod-srcfilter-none { margin: .5rem 0 0; font-size: .85rem; color: var(--foreground-color-secondary, #cac4d0); }',
     '.imdbmod-srcfilter-chips { display: flex; flex-wrap: wrap; gap: .4rem; }',
-    '.imdbmod-srcfilter-chips:empty { display: none; }',
     '.imdbmod-srcfilter-chip { height: 2rem; padding: 0 .85rem; border: 0; border-radius: 2rem; cursor: pointer; font: inherit; font-size: .8rem; font-weight: 600;',
     '  background-color: var(--surface-background-color, rgba(255,255,255,.05)); color: var(--foreground-color-primary, #fff); }',
     '.imdbmod-srcfilter-chip:hover, .imdbmod-srcfilter-chip:focus-visible { background-color: color-mix(in srgb, var(--foreground-color-primary, #fff) 12%, transparent); outline: none; }',
     '.imdbmod-srcfilter-chip[aria-pressed="true"] { background-color: var(--accent-color, #7b5bf5); color: #fff; }',
     '.imdbmod-srcfilter-lang { padding: 0 .6rem; font-size: 1rem; }',
-    '.imdbmod-srcfilter-note { display: flex; align-items: center; justify-content: space-between; gap: .5rem; font-size: .8rem; color: var(--foreground-color-secondary, #cac4d0); }',
-    '.imdbmod-srcfilter-note:empty { display: none; }',
-    '.imdbmod-srcfilter-clear { border: 0; padding: .2rem .1rem; background: none; cursor: pointer; font: inherit; font-weight: 600; color: var(--accent-color, #7b5bf5); }',
+    '.imdbmod-srcfilter-active { display: flex; align-items: center; gap: .5rem; font-size: .8rem; color: var(--foreground-color-secondary, #cac4d0); }',
+    '.imdbmod-srcfilter-active:empty { display: none; }',
+    '.imdbmod-srcfilter-tags { flex: 1; min-width: 0; display: flex; gap: .3rem; overflow-x: auto; scrollbar-width: none; }',
+    '.imdbmod-srcfilter-tags::-webkit-scrollbar { display: none; }',
+    '.imdbmod-srcfilter-tag { flex: none; display: flex; align-items: center; gap: .3rem; height: 1.6rem; padding: 0 .55rem; border: 0; border-radius: 2rem; cursor: pointer;',
+    '  background: color-mix(in srgb, var(--accent-color, #7b5bf5) 30%, transparent); color: var(--foreground-color-primary, #fff); font: inherit; font-size: .75rem; font-weight: 600; }',
+    '.imdbmod-srcfilter-tag span { opacity: .7; }',
+    '.imdbmod-srcfilter-tag:hover, .imdbmod-srcfilter-tag:focus-visible { background: var(--accent-color, #7b5bf5); outline: none; }',
+    '.imdbmod-srcfilter-shown { flex: none; white-space: nowrap; }',
+    '.imdbmod-srcfilter-clear { flex: none; border: 0; padding: .2rem .1rem; background: none; cursor: pointer; font: inherit; font-weight: 600; color: var(--accent-color, #7b5bf5); }',
     '.imdbmod-srcsort-check { flex: none; display: flex; align-items: center; justify-content: center; width: 1.25rem; height: 1.25rem; margin-right: 1rem; border-radius: .3rem;',
     '  border: 2px solid color-mix(in srgb, var(--foreground-color-primary, #fff) 40%, transparent); font-size: .75rem; font-weight: 700; color: #fff; }',
     '.imdbmod-srcsort-check svg { width: .9rem; height: .9rem; }',

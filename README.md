@@ -16,7 +16,7 @@
 - **★ IMDb rating on every poster:** Board (home), Discover, Library and Search, for movies and series.
 - **★ Sort by IMDb** button next to Discover's filters, highest rated first. Click again for Stremio's normal order.
 - **Download straight from the sources list.** Each source on a movie or episode page gets a download button next to its play button, so you don't have to start playing first. The list also shows seeders, size and source with clean icons, and a **Sort by** dropdown at the top: tick most seeders, best quality, largest or smallest first, or combine them (for example best quality, then smallest).
-- **Filter the sources list.** A search box and one-click chips (4K, 1080p, 720p, HDR, Dolby Vision, HEVC and the languages on offer) narrow the list down. Your chips are remembered.
+- **Filter the sources list.** A search box with a **Filters** dropdown (4K, 1080p, 720p, HDR, Dolby Vision, HEVC and the languages on offer) narrows the list down. Active filters show as one small line you can remove them from, and they are remembered.
 - **Hide watched titles in Discover.** One button cycles between All titles, Hiding watched and Only watched.
 - **Menu bar icon.** While you watch or download, a small icon in the menu bar shows play, pause or a buffering spinner, with a progress ring for downloads. Click it for the download list. It disappears when nothing is happening.
 - **Download button in the player.** One click in the player's bottom bar starts the download, with no browser tab, and a progress ring shows how far it is. Click it again to jump to that download. Stremio's own **Download video** menu item does the same.
