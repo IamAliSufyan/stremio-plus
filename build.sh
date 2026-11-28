@@ -19,6 +19,8 @@ osacompile -o "$APP" scripts/launcher.applescript
 # 2. Helper files inside the app
 mkdir -p "$APP/Contents/Resources/helper"
 cp server.js mod.js worker-hook.js "$APP/Contents/Resources/helper/"
+cp scripts/watcher.sh scripts/install-watcher.sh "$APP/Contents/Resources/"
+chmod +x "$APP/Contents/Resources/watcher.sh" "$APP/Contents/Resources/install-watcher.sh"
 
 # 3. Icon: Stremio icon + IMDb badge
 if [[ -f "$STREMIO_ICNS" ]]; then

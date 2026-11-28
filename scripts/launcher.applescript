@@ -30,6 +30,12 @@ on run
 		return
 	end if
 
+	-- Make sure the background watcher is installed, so opening Stremio directly
+	-- also loads the mod (skipped when running from the DMG).
+	set resourcesDir to (POSIX path of (path to me)) & "Contents/Resources/"
+	do shell script "/bin/bash " & quoted form of (resourcesDir & "install-watcher.sh") & " " & ¬
+		quoted form of (POSIX path of (path to me)) & " >/dev/null 2>&1 || true"
+
 	-- Start the helper unless it is already running.
 	set helperJs to (POSIX path of (path to me)) & "Contents/Resources/helper/server.js"
 	set nodeBin to findNode(stremioPath)
@@ -55,6 +61,10 @@ on run
 			if application id stremioBundleId is not running then exit repeat
 			delay 0.2
 		end repeat
+		-- Still open (e.g. it ignored the quit while starting up): close it firmly.
+		if application id stremioBundleId is running then
+			do shell script "/usr/bin/pkill -x Stremio; sleep 1; /usr/bin/pkill -9 -x Stremio || true"
+		end if
 	end if
 
 	do shell script "open -a " & quoted form of stremioPath & " --args --webui-url=" & webui

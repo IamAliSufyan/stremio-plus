@@ -12,6 +12,7 @@ stop_helper() { pkill -f "helper/server.js --exit-with-stremio" 2>/dev/null || t
 cleanup_old() { rm -rf "$HOME/Applications/$APP_NAME" "$HOME/Library/Application Support/StremioIMDb"; }
 
 if [[ "${1:-}" == "--uninstall" ]]; then
+  bash scripts/install-watcher.sh --remove
   stop_helper
   cleanup_old
   rm -rf "/Applications/$APP_NAME" "$HOME/Library/Logs/StremioIMDb.log"
@@ -24,4 +25,5 @@ stop_helper
 cleanup_old
 rm -rf "/Applications/$APP_NAME"
 cp -R "build/$APP_NAME" /Applications/
+bash scripts/install-watcher.sh "/Applications/$APP_NAME"   # opening plain Stremio also loads the mod
 echo "Installed to /Applications/$APP_NAME. Open \"Stremio IMDb\" from Applications or Launchpad."

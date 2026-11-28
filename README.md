@@ -17,7 +17,8 @@ It extends Stremio's own Discover screen. It isn't a separate catalog addon, and
 - **Sort by IMDb rating.** A ★ Sort by IMDb button next to Discover's Type / Catalog / Genre filters reorders titles from highest to lowest rating. Click again to return to Stremio's normal order. Your choice is remembered.
 - **Uses Stremio's own data.** Ratings come from the catalog responses Stremio already loads (Cinemeta's `imdbRating`). No IMDb scraping, no API keys, no extra downloads.
 - **Doesn't touch the Stremio app.** The app's code signature stays intact, and Stremio updates don't remove the mod.
-- **Easy to undo.** Open Stremio the normal way to get the original, or uninstall with one command.
+- **Works from the normal Stremio icon too.** Open Stremio any way you like (Dock, Launchpad, Spotlight), and it's automatically reopened with the mod.
+- **Easy to undo.** Uninstall with one command, or drag the app to the Trash.
 
 ## Who this is for
 
@@ -55,7 +56,7 @@ The first time, sign in to your Stremio account inside the modded app. It runs f
 
 ## Usage
 
-1. Open **Stremio IMDb**.
+1. Open **Stremio IMDb**, or just open Stremio as usual. After Stremio IMDb has been opened once, a small background watcher reopens plain Stremio with the mod automatically.
 2. Go to **Discover**. Posters now show IMDb ratings.
 3. Click **★ Sort by IMDb** to see the highest-rated titles first. Pick a genre to get, for example, the top-rated comedies.
 
@@ -71,6 +72,7 @@ Stremio 5 for macOS is a native shell that shows the official web UI from `web.s
 - The **Stremio IMDb** app (an AppleScript launcher built by `build.sh` from `scripts/launcher.applescript`) checks that Stremio 5 is installed, starts the bundled helper with Stremio's own Node.js, and opens Stremio with `--webui-url=http://127.0.0.1:11480/`.
 - The app icon is generated at build time from your installed Stremio icon (`scripts/make-icon.swift`). No Stremio artwork is stored in this repo.
 - The helper shuts itself down about a minute after Stremio is closed.
+- A LaunchAgent (`scripts/watcher.sh`, installed by `scripts/install-watcher.sh` the first time the app runs) checks once a second whether Stremio is running without the mod. If it is, it opens Stremio IMDb, which restarts Stremio with the mod. It isn't installed when the app is run straight from the DMG.
 
 ## Privacy and security
 
@@ -85,7 +87,13 @@ Stremio 5 for macOS is a native shell that shows the official web UI from `web.s
 ./install.sh --uninstall
 ```
 
-This removes the app from `/Applications` and its log. If you installed from the DMG, just drag **Stremio IMDb** from Applications to the Trash. Stremio itself is never modified.
+This removes the app from `/Applications`, the background watcher and the log. Stremio itself is never modified.
+
+If you installed from the DMG, drag **Stremio IMDb** from Applications to the Trash. The watcher stops itself once the app is gone. To also remove its small leftover login item:
+
+```bash
+launchctl bootout gui/$(id -u)/io.github.iamalisufyan.stremio-imdb-ratings.watcher; rm ~/Library/LaunchAgents/io.github.iamalisufyan.stremio-imdb-ratings.watcher.plist
+```
 
 ## Troubleshooting
 
@@ -95,6 +103,7 @@ This removes the app from `/Applications` and its log. If you installed from the
 
 ## Limitations
 
+- **Opening plain Stremio briefly restarts it.** The watcher notices Stremio was opened without the mod and reopens it with the mod, which takes about 3–5 seconds. A `stremio://` link that opened Stremio is lost in that restart, so click it again.
 - **macOS only** for now. The scripts would work on Windows or Linux Stremio 5 if launched with `--webui-url`, but there's no launcher for those yet.
 - Works with any catalog addon that includes `imdbRating` in its responses. Most Cinemeta-based catalogs do.
 
