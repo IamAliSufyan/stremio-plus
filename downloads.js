@@ -262,14 +262,17 @@
 
   var SORT_KEY = 'imdbmod.sourceSort';
   var SORTS = [
-    { id: 'default', label: 'Default order' },
     { id: 'seeders', label: 'Most seeders' },
     { id: 'quality', label: 'Best quality' },
     { id: 'size-desc', label: 'Largest first' },
     { id: 'size-asc', label: 'Smallest first' },
   ];
-  var sortBy = localStorage.getItem(SORT_KEY) || 'default';
-  if (!SORTS.some(function (o) { return o.id === sortBy; })) sortBy = 'default';
+  // The ticked sorts, in the order they were ticked: the first decides, the next breaks ties.
+  var sortBy = (function () {
+    var saved = localStorage.getItem(SORT_KEY) || '';
+    var ids = saved.charAt(0) === '[' ? JSON.parse(saved) : saved.split(',');
+    return ids.filter(function (id) { return SORTS.some(function (o) { return o.id === id; }); });
+  })();
   var CARET = '<svg viewBox="0 0 512 512" aria-hidden="true"><path fill="currentColor" d="m91.7 213.8 145.4 169.6a25 25 0 0 0 37.8 0l145.4-169.6A25 25 0 0 0 401.4 172H110.6a25 25 0 0 0-18.9 41.8"/></svg>';
 
   function rowFacts(row) {
@@ -286,18 +289,22 @@
     };
   }
 
+  function compare(id, x, y) {
+    if (id === 'seeders') return y.seeders - x.seeders;
+    if (id === 'quality') return y.quality - x.quality;
+    if (id === 'size-desc') return y.size - x.size;
+    return (x.size < 0 ? 1e9 : x.size) - (y.size < 0 ? 1e9 : y.size);   // size-asc, unknown sizes last
+  }
+
   function applySort() {
     document.querySelectorAll('[class*="streams-"] section').forEach(function (group) {
       var rows = Array.prototype.filter.call(group.children, function (el) { return el.matches('a[class*="stream-"]'); });
-      if (sortBy === 'default') { rows.forEach(function (r) { r.style.order = ''; }); return; }
+      if (!sortBy.length) { rows.forEach(function (r) { r.style.order = ''; }); return; }
+      var keys = sortBy.concat(sortBy.indexOf('seeders') < 0 ? ['seeders'] : []);   // seeders break any tie left
       var list = rows.map(function (r, i) { return { row: r, i: i, f: rowFacts(r) }; });
       list.sort(function (a, b) {
-        var x = a.f, y = b.f, d = 0;
-        if (sortBy === 'seeders') d = y.seeders - x.seeders;
-        else if (sortBy === 'size-desc') d = y.size - x.size;
-        else if (sortBy === 'size-asc') d = (x.size < 0 ? 1e9 : x.size) - (y.size < 0 ? 1e9 : y.size);
-        else if (sortBy === 'quality') d = (y.quality - x.quality) || (y.seeders - x.seeders);
-        return d || a.i - b.i;                     // ties keep the addon's order
+        for (var k = 0; k < keys.length; k++) { var d = compare(keys[k], a.f, b.f); if (d) return d; }
+        return a.i - b.i;                          // full ties keep the addon's order
       });
       list.forEach(function (item, n) { if (item.row.style.order !== String(n + 1)) item.row.style.order = String(n + 1); });
     });
@@ -325,24 +332,37 @@
     applySort();
   }
 
+  var CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+
   function renderSortMenu(menu) {
-    var current = SORTS.filter(function (o) { return o.id === sortBy; })[0];
+    var labels = sortBy.map(function (id) { return SORTS.filter(function (o) { return o.id === id; })[0].label; });
     var open = menu.classList.contains('imdbmod-open');
     menu.innerHTML = '<div class="imdbmod-srcsort-button" role="button" tabindex="0" aria-haspopup="listbox" aria-expanded="' + open + '">' +
-      '<span class="imdbmod-srcsort-text">Sort by: ' + esc(current.label) + '</span>' + CARET + '</div>' +
-      '<div class="imdbmod-srcsort-list" role="listbox">' + SORTS.map(function (o) {
-        return '<div class="imdbmod-srcsort-option" role="option" tabindex="0" data-sort="' + o.id + '" aria-selected="' + (o.id === sortBy) + '">' +
-          '<span>' + esc(o.label) + '</span>' + (o.id === sortBy ? '<i></i>' : '') + '</div>';
+      '<span class="imdbmod-srcsort-text">' + esc(labels.length ? labels.join(', ') : 'Sort by') + '</span>' + CARET + '</div>' +
+      '<div class="imdbmod-srcsort-list" role="listbox" aria-multiselectable="true">' + SORTS.map(function (o) {
+        var n = sortBy.indexOf(o.id);
+        // With two or more ticked, each box shows its rank so the order is clear.
+        var mark = n < 0 ? '' : sortBy.length > 1 ? String(n + 1) : CHECK;
+        return '<div class="imdbmod-srcsort-option" role="option" tabindex="0" data-sort="' + o.id + '" aria-selected="' + (n >= 0) + '">' +
+          '<b class="imdbmod-srcsort-check">' + mark + '</b><span>' + esc(o.label) + '</span></div>';
       }).join('') + '</div>';
   }
 
   function onSortClick(event) {
     var menu = event.currentTarget;
     var option = event.target.closest('[data-sort]');
+    var focusId = null;
     if (option) {
-      sortBy = option.getAttribute('data-sort');
-      try { localStorage.setItem(SORT_KEY, sortBy); } catch (e) {}
-      menu.classList.remove('imdbmod-open');
+      var id = focusId = option.getAttribute('data-sort');
+      var n = sortBy.indexOf(id);
+      if (n >= 0) sortBy.splice(n, 1);
+      else {
+        // Largest and smallest can't both apply.
+        var other = { 'size-desc': 'size-asc', 'size-asc': 'size-desc' }[id];
+        if (other && sortBy.indexOf(other) >= 0) sortBy.splice(sortBy.indexOf(other), 1);
+        sortBy.push(id);
+      }
+      try { localStorage.setItem(SORT_KEY, sortBy.join(',')); } catch (e) {}
       document.querySelectorAll('.imdbmod-srcsort').forEach(function (m) { if (m !== menu) renderSortMenu(m); });
       applySort();
     } else if (event.target.closest('.imdbmod-srcsort-button')) {
@@ -350,8 +370,8 @@
     }
     renderSortMenu(menu);
     if (menu.classList.contains('imdbmod-open')) {
-      var sel = menu.querySelector('[aria-selected="true"]');
-      if (sel) sel.focus({ preventScroll: true });
+      var el = menu.querySelector(focusId ? '[data-sort="' + focusId + '"]' : '[data-sort]');
+      if (el) el.focus({ preventScroll: true });
     }
   }
 
@@ -677,7 +697,10 @@
     '.imdbmod-srcsort.imdbmod-open .imdbmod-srcsort-list { display: block; }',
     '.imdbmod-srcsort-option { display: flex; align-items: center; height: 3rem; padding: 1rem; font-size: var(--font-size-normal, 1rem); cursor: pointer; outline: none; }',
     '.imdbmod-srcsort-option span { flex: 1; }',
-    '.imdbmod-srcsort-option i { flex: none; width: .5rem; height: .5rem; margin-left: 1rem; border-radius: 100%; background-color: var(--action-background-color, #22b365); }',
+    '.imdbmod-srcsort-check { flex: none; display: flex; align-items: center; justify-content: center; width: 1.25rem; height: 1.25rem; margin-right: 1rem; border-radius: .3rem;',
+    '  border: 2px solid color-mix(in srgb, var(--foreground-color-primary, #fff) 40%, transparent); font-size: .75rem; font-weight: 700; color: #fff; }',
+    '.imdbmod-srcsort-check svg { width: .9rem; height: .9rem; }',
+    '.imdbmod-srcsort-option[aria-selected="true"] .imdbmod-srcsort-check { border-color: var(--action-background-color, #22b365); background-color: var(--action-background-color, #22b365); }',
     '.imdbmod-srcsort-option:hover, .imdbmod-srcsort-option:focus-visible { background-color: var(--surface-background-color, rgba(255,255,255,.05)); }',
     '.imdbmod-sr-flags { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .6em; margin-top: .3rem; }',
     '.imdbmod-sr-chip svg { width: 1em; height: 1em; flex: none; opacity: .65; }',

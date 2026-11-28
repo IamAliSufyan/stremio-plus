@@ -15,7 +15,7 @@
 
 - **★ IMDb rating on every poster:** Board (home), Discover, Library and Search, for movies and series.
 - **★ Sort by IMDb** button next to Discover's filters, highest rated first. Click again for Stremio's normal order.
-- **Download straight from the sources list.** Each source on a movie or episode page gets a download button next to its play button, so you don't have to start playing first. The list also shows seeders, size and source with clean icons, and a **Sort by** dropdown at the top (most seeders, best quality, largest or smallest first).
+- **Download straight from the sources list.** Each source on a movie or episode page gets a download button next to its play button, so you don't have to start playing first. The list also shows seeders, size and source with clean icons, and a **Sort by** dropdown at the top: tick most seeders, best quality, largest or smallest first, or combine them (for example best quality, then smallest).
 - **Download button in the player.** One click in the player's bottom bar starts the download, with no browser tab, and a progress ring shows how far it is. Click it again to jump to that download. Stremio's own **Download video** menu item does the same.
 - **Downloads manager inside Stremio.** A ⬇ button in the top bar of every tab (animated while something downloads) opens your downloads with progress, speed and time left, plus pause, resume, cancel, Play and Show in Finder. **Downloads keep going after you close Stremio.** The first time you download, you choose where files are saved; change it any time with **Change**.
 - **Works from the normal Stremio icon.** After setup, open Stremio as usual (Dock, Launchpad, Spotlight) and the mod loads by itself.
