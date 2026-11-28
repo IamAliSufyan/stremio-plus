@@ -4,7 +4,7 @@
 // macOS only lets an app change its own Dock icon, so this lives in the menu bar.
 import Cocoa
 
-struct Download { let title: String; let status: String; let progress: Double }
+struct Download { let title: String; let status: String; let progress: Double; let downloaded: Double; let total: Double; let speed: Double }
 struct Status {
     var player = "none"          // playing | paused | buffering | none
     var title = ""
@@ -20,13 +20,15 @@ final class StatusIcon: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var phase: CGFloat = 0
     var animation: Timer?
     var lastContact = Date()
+    var menuOpen = false
 
     func applicationDidFinishLaunching(_ note: Notification) {
         item.isVisible = false
         let menu = NSMenu()
         menu.delegate = self
         item.menu = menu
-        Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.poll() }
+        // .common so the icon and the open menu keep updating while the menu is shown.
+        RunLoop.main.add(Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.poll() }, forMode: .common)
         poll()
     }
 
@@ -57,7 +59,10 @@ final class StatusIcon: NSObject, NSApplicationDelegate, NSMenuDelegate {
             s.title = player["title"] as? String ?? ""
             s.downloads = (json["downloads"] as? [[String: Any]] ?? []).map {
                 Download(title: $0["title"] as? String ?? "Video", status: $0["status"] as? String ?? "",
-                         progress: ($0["progress"] as? NSNumber)?.doubleValue ?? 0)
+                         progress: ($0["progress"] as? NSNumber)?.doubleValue ?? 0,
+                         downloaded: ($0["downloaded"] as? NSNumber)?.doubleValue ?? 0,
+                         total: ($0["total"] as? NSNumber)?.doubleValue ?? 0,
+                         speed: ($0["speed"] as? NSNumber)?.doubleValue ?? 0)
             }
             self.status = s
             self.update()
@@ -69,17 +74,20 @@ final class StatusIcon: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item.isVisible = show
         let animate = show && (status.player == "buffering" || (status.running && status.player == "none"))
         if animate && animation == nil {
-            animation = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
+            let t = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
                 guard let self = self else { return }
                 self.phase += 1.0 / 30
                 self.draw()
             }
+            RunLoop.main.add(t, forMode: .common)
+            animation = t
         } else if !animate {
             animation?.invalidate()
             animation = nil
         }
         draw()
         item.button?.toolTip = tooltip()
+        if menuOpen, let menu = item.menu { menuNeedsUpdate(menu) }
     }
 
     // MARK: Drawing
@@ -157,6 +165,28 @@ final class StatusIcon: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Menu
 
+    func menuWillOpen(_ menu: NSMenu) { menuOpen = true }
+    func menuDidClose(_ menu: NSMenu) { menuOpen = false }
+
+    // Same wording as the Downloads panel in Stremio.
+    func size(_ bytes: Double) -> String {
+        guard bytes > 0 else { return "0 MB" }
+        let gb = bytes / 1_073_741_824
+        return gb >= 1 ? String(format: "%.2f GB", gb) : "\(max(1, Int((bytes / 1_048_576).rounded()))) MB"
+    }
+    func timeLeft(_ d: Download) -> String {
+        guard d.speed > 0, d.total > 0 else { return "" }
+        let s = Int(((d.total - d.downloaded) / d.speed).rounded())
+        if s >= 3600 { return "\(s / 3600) h \(Int((Double(s % 3600) / 60).rounded())) min left" }
+        return s >= 60 ? "\(Int((Double(s) / 60).rounded())) min left" : "\(s) s left"
+    }
+    func detail(_ d: Download) -> String {
+        let amounts = size(d.downloaded) + (d.total > 0 ? " of " + size(d.total) : "")
+        if d.status == "paused" { return "Paused · \(Int(d.progress))% · " + amounts }
+        let rate = d.speed > 0 ? " · " + size(d.speed) + "/s · " + timeLeft(d) : " · Starting…"
+        return "\(Int(d.progress))% · " + amounts + rate
+    }
+
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         func info(_ text: String) { let m = NSMenuItem(title: text, action: nil, keyEquivalent: ""); m.isEnabled = false; menu.addItem(m) }
@@ -166,7 +196,17 @@ final class StatusIcon: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if status.player != "none" { menu.addItem(.separator()) }
             info("Downloads")
             for d in active {
-                info("  " + d.title + " — \(Int(d.progress))%" + (d.status == "paused" ? " (paused)" : ""))
+                // Running downloads read as normal (clickable: opens Stremio); paused ones are greyed out.
+                let m = NSMenuItem(title: d.title, action: d.status == "running" ? #selector(openStremio) : nil, keyEquivalent: "")
+                m.target = self
+                m.isEnabled = d.status == "running"
+                let title = NSMutableAttributedString(string: d.title + "\n", attributes: [.font: NSFont.menuFont(ofSize: 0)])
+                let color: NSColor = d.status == "running" ? .secondaryLabelColor : .tertiaryLabelColor
+                title.append(NSAttributedString(string: detail(d), attributes: [
+                    .font: NSFont.monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular), .foregroundColor: color]))
+                m.attributedTitle = title
+                m.image = NSImage(systemSymbolName: d.status == "running" ? "arrow.down.circle" : "pause.circle", accessibilityDescription: nil)
+                menu.addItem(m)
             }
         }
         menu.addItem(.separator())

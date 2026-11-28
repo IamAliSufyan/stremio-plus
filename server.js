@@ -288,7 +288,10 @@ async function handleDownloads(req, res, url) {
       const fresh = Date.now() - playerState.at < 4000;          // Stremio closed: no player
       return sendJson(res, 200, {
         player: fresh ? { state: playerState.state, title: playerState.title } : { state: 'none', title: '' },
-        downloads: items.map((d) => ({ title: downloadTitles[d.id] || d.fileName || d.name || 'Video', status: d.status, progress: Number(d.progress) || 0 })),
+        downloads: items.map((d) => ({
+          title: downloadTitles[d.id] || d.fileName || d.name || 'Video', status: d.status, progress: Number(d.progress) || 0,
+          downloaded: Number(d.downloaded) || 0, total: Number(d.total) || 0, speed: Number(d.speed) || 0,
+        })),
       });
     }
     if (req.method !== 'POST') return sendJson(res, 405, { error: 'POST required' });
