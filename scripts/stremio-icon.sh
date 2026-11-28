@@ -23,11 +23,14 @@ case "${1:-}" in
     case "$APP" in /Volumes/*) exit 0 ;; esac            # running from the DMG: don't change anything
     ICNS="$APP/Contents/Resources/stremio-icon.icns"
     [[ -d "$STREMIO" && -f "$ICNS" ]] || exit 0
-    # Already ours and still in place: nothing to do.
-    if xattr -p "$MARK" "$STREMIO" >/dev/null 2>&1 && [[ -f "$STREMIO/Icon"$'\r' ]]; then exit 0; fi
+    # The mark holds a fingerprint of the icon we set, so a new icon (e.g. after a rename) replaces the old one.
+    SUM=$(/usr/bin/shasum "$ICNS" | cut -c1-16)
+    MARKED=$(xattr -p "$MARK" "$STREMIO" 2>/dev/null || true)
+    # Already this icon and still in place: nothing to do.
+    if [[ "$MARKED" == "$SUM" && -f "$STREMIO/Icon"$'\r' ]]; then exit 0; fi
     # Respect a custom icon the user set themselves.
-    if [[ -f "$STREMIO/Icon"$'\r' ]] && ! xattr -p "$MARK" "$STREMIO" >/dev/null 2>&1; then exit 0; fi
-    set_icon "$STREMIO" "$ICNS" && xattr -w "$MARK" 1 "$STREMIO"
+    if [[ -f "$STREMIO/Icon"$'\r' && -z "$MARKED" ]]; then exit 0; fi
+    set_icon "$STREMIO" "$ICNS" && xattr -w "$MARK" "$SUM" "$STREMIO"
     ;;
   remove)
     for STREMIO in ${2:+"${2%/}"} /Applications/Stremio.app "$HOME/Applications/Stremio.app"; do
