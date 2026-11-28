@@ -21,7 +21,7 @@
 - **Download a whole season.** On a series page, the download button in the season bar queues every episode of that season. It picks one source per episode with your source sort and filters (and stays with the first episode's release when it can), shows what it will download and the total size, and skips episodes you already have. Episodes download one at a time, also after Stremio is closed, and you can pause or cancel the rest of the season in Downloads.
 - **Filter and sort your Library** by genre, decade and IMDb rating (6+, 7+, 8+), and sort it by IMDb rating.
 - **Edit home rows.** Hide the Board rows you don't use and put the rest in your own order (**Edit home rows** at the end of the Board).
-- **More like this** on every movie and series page: titles that share its genres, closest in year and best rated.
+- **More like this** on every movie and series page: a row of posters under the title's details (scroll it sideways) with titles that share its genres, closest in year and best rated.
 - **Audio delay and night mode in the player.** Move the sound earlier or later in 50 ms steps when it's out of sync, and turn on night mode to make quiet dialogue louder and loud scenes softer. (Stremio's own player already has a zoom button for filling the screen.)
 - **Menu bar icon.** While you watch or download, a small icon in the menu bar shows play, pause or a buffering spinner, with a progress ring for downloads. Click it for the download list. It disappears when nothing is happening.
 - **Download button in the player.** One click in the player's bottom bar starts the download, with no browser tab, and a progress ring shows how far it is. Click it again to jump to that download. Stremio's own **Download video** menu item does the same.
@@ -129,7 +129,7 @@ Stremio 5 for macOS is a native shell that shows the official web UI from `web.s
 
 - `server.js` is a tiny local helper on `127.0.0.1:11480`. It serves the official web UI unchanged, plus these scripts:
   - `mod.js` is added to the page and draws the badges and the sort button. Sorting uses CSS `order`, so Stremio's own React DOM is not rearranged.
-  - `features.js` adds Edit home rows, More like this and the player's audio panel. Audio delay and night mode are mpv commands (Stremio's Mac app plays video with mpv), sent the same way Stremio's own player sends them; a change only shows as working once mpv reports it back.
+  - `features.js` adds Edit home rows, the More like this row and the player's audio panel, plus the shared look of the mod's dialogs, buttons, checkboxes and switches, which copy Stremio's own components and theme colours. Audio delay and night mode are mpv commands (Stremio's Mac app plays video with mpv), sent the same way Stremio's own player sends them; a change only shows as working once mpv reports it back.
   - `worker-hook.js` is added to the start of Stremio's `worker.js`. It reads `imdbRating` from the catalog responses Stremio already fetches and passes it to the page with a `BroadcastChannel`.
 - The **Stremio Plus** app (an AppleScript launcher built by `build.sh` from `scripts/launcher.applescript`) checks that Stremio 5 is installed, starts the helper with Stremio's own Node.js, and opens Stremio with `--webui-url=http://127.0.0.1:11480/`.
 - A LaunchAgent (`scripts/watcher.sh`) checks once a second whether Stremio is running without the mod and, if so, reopens it with the mod. It isn't installed when the app runs straight from the DMG.

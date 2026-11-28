@@ -1,7 +1,9 @@
 // More Stremio Plus features (served together with mod.js and downloads.js):
 // - Board: hide and reorder the home rows ("Edit home rows" at the end of the Board).
-// - Title page: "More like this", titles that share its genres, best rated first.
+// - Title page: a "More like this" row under the title's details.
 // - Player (Stremio's Mac app, which plays with mpv): audio delay and night mode.
+// Also the shared look for our dialogs, buttons, checkboxes and switches, copied
+// from Stremio's own components (ModalDialog, Checkbox, Toggle) and its theme variables.
 (function () {
   if (window.__imdbFeatures) return;
   window.__imdbFeatures = true;
@@ -13,28 +15,41 @@
   var ICON = {
     up: svg('<path d="m18 15-6-6-6 6"/>'),
     down: svg('<path d="m6 9 6 6 6-6"/>'),
+    left: svg('<path d="m15 18-6-6 6-6"/>'),
+    right: svg('<path d="m9 18 6-6-6-6"/>'),
+    close: svg('<path d="M18 6 6 18M6 6l12 12"/>'),
     rows: svg('<path d="M3 6h18M3 12h18M3 18h18"/>'),
-    similar: svg('<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="9" rx="1.5"/><path d="M3 17h7M14 17h7M3 21h5M14 21h5"/>'),
     audio: svg('<path d="M2 10v4M6 6v12M10 3v18M14 8v8M18 5v14M22 10v4"/>'),
   };
 
+  // A dialog in Stremio's ModalDialog layout: close button, title row, body, buttons.
+  // window.imdbmodDialog is shared with mod.js and downloads.js.
   function dialog(className, html, onClick) {
     var overlay = document.createElement('div');
-    overlay.className = 'imdbmod-modal ' + className;
+    overlay.className = 'imdbmod-modal ' + (className || '');
     overlay.setAttribute('role', 'dialog');
     overlay.setAttribute('aria-modal', 'true');
-    overlay.innerHTML = '<div class="imdbmod-modal-box">' + html + '</div>';
+    overlay.innerHTML = '<div class="imdbmod-modal-box"><button type="button" class="imdbmod-modal-close" data-close aria-label="Close">' + ICON.close + '</button>' +
+      '<div class="imdbmod-modal-content">' + html + '</div></div>';
     overlay.addEventListener('click', function (e) {
       if (e.target === overlay || e.target.closest('[data-close]')) return close();
-      onClick(e);
+      if (onClick) onClick(e);
     });
-    function close() { overlay.remove(); document.removeEventListener('keydown', onKey, true); }
+    function close() {
+      overlay.remove();
+      document.removeEventListener('keydown', onKey, true);
+      if (overlay.onclose) overlay.onclose();
+    }
     function onKey(e) { if (e.key === 'Escape') { e.stopPropagation(); close(); } }
     document.addEventListener('keydown', onKey, true);
     document.body.appendChild(overlay);
     overlay.close = close;
+    overlay.setContent = function (inner) { overlay.querySelector('.imdbmod-modal-content').innerHTML = inner; };
+    var first = overlay.querySelector('.imdbmod-action');
+    if (first) first.focus();
     return overlay;
   }
+  window.imdbmodDialog = dialog;
 
   // ---- Board: hide and reorder rows ------------------------------------------------
   // Rows are matched by their title ("Popular - Movie"). Order uses CSS `order` on the
@@ -70,7 +85,9 @@
       var order = custom ? String(at >= 0 ? at + 1 : 1000 + i) : '';
       if (row.style.order !== order) row.style.order = order;
     });
-    if (!list.querySelector(':scope > .imdbmod-rows-edit')) {
+    var existing = list.querySelector(':scope > .imdbmod-rows-edit');
+    if (existing && list.lastElementChild !== existing) list.appendChild(existing);   // Stremio adds rows after it: keep it last
+    if (!existing) {
       var button = document.createElement('button');
       button.type = 'button';
       button.className = 'imdbmod-rows-edit';
@@ -89,24 +106,43 @@
     return ordered.concat(titles.filter(function (t) { return ordered.indexOf(t) < 0; }));
   }
 
+  function checkbox(on, attrs) {
+    return '<span class="imdbmod-check' + (on ? ' imdbmod-checked' : '') + '" role="checkbox" tabindex="0" aria-checked="' + on + '" ' + attrs + '>' +
+      svg('<path d="M20 6 9 17l-5-5"/>') + '</span>';
+  }
+
   function openRowsEditor() {
     var titles = rowsInOrder();
     function render() {
-      return '<h2>Home rows</h2><p class="imdbmod-modal-sub">Untick a row to hide it. Use the arrows to move it.</p><ul class="imdbmod-rows-list">' +
-        titles.map(function (t, i) {
+      return '<div class="imdbmod-modal-title">Home rows</div><div class="imdbmod-modal-body"><p class="imdbmod-muted">Untick a row to hide it. Use the arrows to move it.</p>' +
+        '<ul class="imdbmod-rows-list">' + titles.map(function (t, i) {
           var shown = rowPrefs.hidden.indexOf(t) < 0;
-          return '<li><label><input type="checkbox" data-row="' + i + '"' + (shown ? ' checked' : '') + '><span>' + esc(t) + '</span></label>' +
-            '<button type="button" class="imdbmod-icon-btn" data-move="-1" data-row="' + i + '" aria-label="Move up"' + (i === 0 ? ' disabled' : '') + '>' + ICON.up + '</button>' +
-            '<button type="button" class="imdbmod-icon-btn" data-move="1" data-row="' + i + '" aria-label="Move down"' + (i === titles.length - 1 ? ' disabled' : '') + '>' + ICON.down + '</button></li>';
-        }).join('') + '</ul><div class="imdbmod-modal-buttons"><button type="button" class="imdbmod-pill imdbmod-pill-muted" data-reset>Reset</button>' +
-        '<button type="button" class="imdbmod-pill imdbmod-pill-accent" data-close>Done</button></div>';
+          return '<li' + (shown ? '' : ' class="imdbmod-off"') + '>' + checkbox(shown, 'data-row="' + i + '" aria-label="Show ' + esc(t) + '"') +
+            '<span class="imdbmod-rows-name" data-toggle="' + i + '">' + esc(t) + '</span>' +
+            '<button type="button" class="imdbmod-round" data-move="-1" data-row="' + i + '" aria-label="Move up"' + (i === 0 ? ' disabled' : '') + '>' + ICON.up + '</button>' +
+            '<button type="button" class="imdbmod-round" data-move="1" data-row="' + i + '" aria-label="Move down"' + (i === titles.length - 1 ? ' disabled' : '') + '>' + ICON.down + '</button></li>';
+        }).join('') + '</ul></div><div class="imdbmod-modal-buttons"><button type="button" class="imdbmod-action imdbmod-action-secondary" data-reset>Reset</button>' +
+        '<button type="button" class="imdbmod-action" data-close>Done</button></div>';
+    }
+    function toggle(i) {
+      var t = titles[i];
+      var hidden = rowPrefs.hidden.indexOf(t) >= 0;
+      rowPrefs.hidden = rowPrefs.hidden.filter(function (x) { return x !== t; });
+      if (!hidden) rowPrefs.hidden.push(t);
     }
     var box = dialog('imdbmod-rows-dialog', render(), function (e) {
       var move = e.target.closest('[data-move]');
+      var check = e.target.closest('.imdbmod-check, [data-toggle]');
+      var focus = null;
       if (move) {
         var i = +move.getAttribute('data-row'), j = i + +move.getAttribute('data-move');
         var t = titles[i]; titles[i] = titles[j]; titles[j] = t;
         rowPrefs.order = titles.slice();
+        focus = '[data-move="' + move.getAttribute('data-move') + '"][data-row="' + j + '"]';
+      } else if (check) {
+        var n = +(check.getAttribute('data-row') || check.getAttribute('data-toggle'));
+        toggle(n);
+        focus = '.imdbmod-check[data-row="' + n + '"]';
       } else if (e.target.closest('[data-reset]')) {
         rowPrefs = { order: [], hidden: [] };
         titles = rowsInOrder();
@@ -115,78 +151,44 @@
       }
       saveRows();
       applyRows();
-      box.querySelector('.imdbmod-modal-box').innerHTML = render();
-      if (move) {
-        var again = box.querySelector('[data-move="' + move.getAttribute('data-move') + '"][data-row="' + j + '"]');
-        if (again && !again.disabled) again.focus();
-      }
+      var scroll = box.querySelector('.imdbmod-modal-body').scrollTop;
+      box.setContent(render());
+      box.querySelector('.imdbmod-modal-body').scrollTop = scroll;
+      var again = focus && box.querySelector(focus);
+      if (again && !again.disabled) again.focus();
     });
-    box.addEventListener('change', function (e) {
-      var t = titles[+e.target.getAttribute('data-row')];
-      rowPrefs.hidden = rowPrefs.hidden.filter(function (x) { return x !== t; });
-      if (!e.target.checked) rowPrefs.hidden.push(t);
-      saveRows();
-      applyRows();
+    box.addEventListener('keydown', function (e) {
+      if ((e.key === ' ' || e.key === 'Enter') && e.target.classList.contains('imdbmod-check')) { e.preventDefault(); e.target.click(); }
     });
   }
 
-  // ---- Title page: More like this ---------------------------------------------------
-  // Titles from Cinemeta's Popular and Featured lists for this title's genres,
-  // ranked by shared genres, IMDb rating and how close the year is.
+  // ---- Title page: More like this row ---------------------------------------------------
+  // A row of posters under the title's details: titles from Cinemeta's Popular and
+  // Featured lists for its genres, ranked by shared genres, IMDb rating and year.
 
   var CINEMETA = 'https://v3-cinemeta.strem.io';
+  var similarCache = {};
   function detailRoute() {
     var m = location.hash.match(/^#\/detail\/(movie|series)\/(tt\d+)/);
     return m ? { type: m[1], id: m[2] } : null;
   }
   function genresOf(m) { return Array.isArray(m.genres) ? m.genres : Array.isArray(m.genre) ? m.genre : []; }
-
-  function addSimilarButton() {
-    var route = detailRoute();
-    var old = document.querySelector('.imdbmod-similar');
-    var box = route && Array.prototype.filter.call(document.querySelectorAll('[class*="secondary-"]'), function (el) {
-      return el.querySelector(':scope > [role="group"]');
-    })[0];
-    if (!box) { if (old) old.remove(); return; }
-    if (box.querySelector(':scope > .imdbmod-similar')) return;
-    if (old) old.remove();
-    var sample = box.querySelector(':scope > a[title], :scope > [class*="button-"]');
-    var labelClass = (box.querySelector('[class*="label-"]') || {}).className || '';
-    var button = document.createElement('div');
-    button.className = (sample ? sample.className.split(' ').slice(0, 2).join(' ') + ' ' : '') + 'imdbmod-similar';
-    button.setAttribute('role', 'button');
-    button.tabIndex = 0;
-    button.title = 'More like this';
-    button.innerHTML = ICON.similar + '<div class="' + esc(labelClass) + '">More like this</div>';
-    button.addEventListener('click', openSimilar);
-    button.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openSimilar(); } });
-    box.insertBefore(button, box.querySelector(':scope > [role="group"]'));
-  }
-
   function getJson(url) { return fetch(url).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }); }
 
-  function openSimilar() {
-    var route = detailRoute();
-    if (!route) return;
-    var box = dialog('imdbmod-similar-dialog', '<h2>More like this</h2><p class="imdbmod-modal-sub"><span class="imdbmod-spin"></span>Finding titles…</p>', function (e) {
-      var item = e.target.closest('[data-go]');
-      if (item) { box.close(); location.hash = item.getAttribute('data-go'); }
-    });
-    var inner = box.querySelector('.imdbmod-modal-box');
-    getJson(CINEMETA + '/meta/' + route.type + '/' + route.id + '.json').then(function (body) {
+  function findSimilar(route) {
+    if (similarCache[route.id]) return similarCache[route.id];
+    similarCache[route.id] = getJson(CINEMETA + '/meta/' + route.type + '/' + route.id + '.json').then(function (body) {
       var me = body.meta || {};
-      var genres = genresOf(me).slice(0, 2);
-      if (!genres.length) throw new Error('no genres');
+      var mine = genresOf(me);
       var year = parseInt(me.year || me.releaseInfo, 10) || 0;
       var urls = [];
-      genres.forEach(function (g) {
+      mine.slice(0, 2).forEach(function (g) {
         ['top', 'imdbRating'].forEach(function (list) {
           urls.push(CINEMETA + '/catalog/' + route.type + '/' + list + '/genre=' + encodeURIComponent(g) + '.json');
         });
       });
       return Promise.all(urls.map(function (u) { return getJson(u).then(function (b) { return b.metas || []; }, function () { return []; }); }))
         .then(function (lists) {
-          var mine = genresOf(me);
           var seen = {};
           var picks = [];
           lists.forEach(function (list) {
@@ -196,24 +198,69 @@
               var shared = genresOf(m).filter(function (g) { return mine.indexOf(g) >= 0; }).length;
               var rating = parseFloat(m.imdbRating) || 0;
               var y = parseInt(m.year || m.releaseInfo, 10) || 0;
-              var score = shared * 3 + rating - (year && y ? Math.abs(year - y) / 15 : 1);
-              picks.push({ m: m, score: score, rating: rating, year: y });
+              picks.push({ m: m, rating: rating, score: shared * 3 + rating - (year && y ? Math.abs(year - y) / 15 : 1) });
             });
           });
-          picks.sort(function (a, b) { return b.score - a.score; });
-          picks = picks.slice(0, 18);
-          inner.innerHTML = '<div class="imdbmod-modal-head"><h2>More like this</h2><button type="button" class="imdbmod-icon-btn" data-close aria-label="Close">' +
-            svg('<path d="M18 6 6 18M6 6l12 12"/>') + '</button></div><p class="imdbmod-modal-sub">' + esc(genres.join(' and ')) + ' titles, best matches first.</p>' +
-            (picks.length ? '<div class="imdbmod-similar-grid">' + picks.map(function (p) {
-              return '<button type="button" class="imdbmod-similar-item" data-go="#/detail/' + route.type + '/' + esc(p.m.id) + '" title="' + esc(p.m.name) + '">' +
-                '<span class="imdbmod-similar-poster">' + (p.m.poster ? '<img src="' + esc(p.m.poster) + '" alt="" loading="lazy">' : '') +
-                (p.rating ? '<span class="imdbmod-badge">★ ' + p.rating.toFixed(1) + '</span>' : '') + '</span>' +
-                '<span class="imdbmod-similar-name">' + esc(p.m.name) + '</span><span class="imdbmod-similar-year">' + (p.year || '') + '</span></button>';
-            }).join('') + '</div>' : '<p class="imdbmod-modal-sub">Nothing found.</p>');
+          return picks.sort(function (a, b) { return b.score - a.score; }).slice(0, 20);
         });
-    }).catch(function () {
-      inner.innerHTML = '<h2>More like this</h2><p class="imdbmod-modal-sub">Couldn\'t load suggestions for this title.</p>' +
-        '<div class="imdbmod-modal-buttons"><button type="button" class="imdbmod-pill" data-close>Close</button></div>';
+    }).catch(function () { delete similarCache[route.id]; return []; });
+    return similarCache[route.id];
+  }
+
+  function addSimilarRow() {
+    var route = detailRoute();
+    var old = document.querySelector('.imdbmod-similar-row');
+    // Stremio's title page: an inner block with the logo, facts, description, Genres /
+    // Cast links and buttons, inside an outer block that scrolls.
+    var links = route && document.querySelector('[class*="hero-"] > [class*="hero-"] > [class*="links-"]');
+    var inner = links && links.parentElement;
+    var outer = inner && inner.parentElement;
+    if (!outer) { if (old) old.remove(); return; }
+    if (old && old.getAttribute('data-id') === route.id && old.parentElement === outer) {
+      // Stremio may re-insert its own block after ours: keep the row right under it.
+      if (inner.nextElementSibling !== old) outer.insertBefore(old, inner.nextSibling);
+      return;
+    }
+    if (old) old.remove();
+
+    var label = links.querySelector('[class*="label-"]');
+    var row = document.createElement('section');
+    row.className = 'imdbmod-similar-row';
+    row.setAttribute('data-id', route.id);
+    row.setAttribute('aria-label', 'More like this');
+    row.innerHTML = '<div class="' + esc(label ? label.className : '') + ' imdbmod-similar-label">More like this</div>' +
+      '<div class="imdbmod-similar-frame"><div class="imdbmod-similar-track">' +
+      new Array(7).join('<div class="imdbmod-similar-item imdbmod-placeholder"><span class="imdbmod-similar-poster"></span><span class="imdbmod-similar-name">&nbsp;</span></div>') +
+      '</div><button type="button" class="imdbmod-similar-arrow imdbmod-similar-prev" aria-label="Scroll left" tabindex="-1">' + ICON.left + '</button>' +
+      '<button type="button" class="imdbmod-similar-arrow imdbmod-similar-next" aria-label="Scroll right" tabindex="-1">' + ICON.right + '</button></div>';
+    outer.insertBefore(row, inner.nextSibling);
+    // Stremio styles that label only inside its own group, so copy how "GENRES" looks.
+    if (label) {
+      var cs = getComputedStyle(label);
+      var mine = row.querySelector('.imdbmod-similar-label').style;
+      ['fontSize', 'fontWeight', 'textTransform', 'letterSpacing', 'opacity', 'color', 'fontFamily'].forEach(function (k) { mine[k] = cs[k]; });
+    }
+
+    var track = row.querySelector('.imdbmod-similar-track');
+    function arrows() {
+      row.classList.toggle('imdbmod-can-prev', track.scrollLeft > 4);
+      row.classList.toggle('imdbmod-can-next', track.scrollLeft + track.clientWidth < track.scrollWidth - 4);
+    }
+    track.addEventListener('scroll', arrows, { passive: true });
+    row.querySelector('.imdbmod-similar-prev').addEventListener('click', function () { track.scrollBy({ left: -track.clientWidth * 0.8, behavior: 'smooth' }); });
+    row.querySelector('.imdbmod-similar-next').addEventListener('click', function () { track.scrollBy({ left: track.clientWidth * 0.8, behavior: 'smooth' }); });
+
+    findSimilar(route).then(function (picks) {
+      if (!row.isConnected) return;
+      if (!picks.length) { row.remove(); return; }
+      track.innerHTML = picks.map(function (p) {
+        return '<a class="imdbmod-similar-item" href="#/detail/' + route.type + '/' + esc(p.m.id) + '" title="' + esc(p.m.name) + '">' +
+          '<span class="imdbmod-similar-poster">' + (p.m.poster ? '<img src="' + esc(p.m.poster) + '" alt="" loading="lazy">' : '') +
+          (p.rating ? '<span class="imdbmod-badge">★ ' + p.rating.toFixed(1) + '</span>' : '') + '</span>' +
+          '<span class="imdbmod-similar-name">' + esc(p.m.name) + '</span></a>';
+      }).join('');
+      track.scrollLeft = 0;
+      arrows();
     });
   }
 
@@ -331,89 +378,128 @@
   function renderAudio() {
     if (!popover) return;
     var ms = Math.round(audio.delay * 1000);
-    var label = ms === 0 ? 'In sync' : (ms > 0 ? 'Audio ' + ms + ' ms later' : 'Audio ' + -ms + ' ms earlier');
-    popover.innerHTML = '<div class="imdbmod-audio-row"><div><div class="imdbmod-audio-title">Audio delay</div><div class="imdbmod-audio-sub">' + esc(label) + '</div></div>' +
-      '<div class="imdbmod-audio-steps"><button type="button" class="imdbmod-icon-btn" data-audio="minus" aria-label="Audio 50 ms earlier">−</button>' +
-      '<span>' + (ms > 0 ? '+' : '') + ms + ' ms</span><button type="button" class="imdbmod-icon-btn" data-audio="plus" aria-label="Audio 50 ms later">+</button></div></div>' +
-      (ms ? '<button type="button" class="imdbmod-audio-link" data-audio="reset">Reset to 0</button>' : '') +
-      '<div class="imdbmod-audio-row"><div><div class="imdbmod-audio-title">Night mode</div><div class="imdbmod-audio-sub">Quiet dialogue louder, loud scenes softer</div></div>' +
-      '<button type="button" class="imdbmod-switch" role="switch" aria-checked="' + audio.night + '" data-audio="night" aria-label="Night mode"><span></span></button></div>' +
+    var label = ms === 0 ? 'In sync' : (ms > 0 ? 'Sound ' + ms + ' ms later' : 'Sound ' + -ms + ' ms earlier');
+    popover.innerHTML = '<div class="imdbmod-audio-heading">Audio</div>' +
+      '<div class="imdbmod-audio-row"><div class="imdbmod-audio-text"><div class="imdbmod-audio-title">Audio delay</div><div class="imdbmod-muted">' + esc(label) + '</div></div>' +
+      '<div class="imdbmod-audio-steps"><button type="button" class="imdbmod-round" data-audio="minus" aria-label="Sound 50 ms earlier">' + svg('<path d="M5 12h14"/>') + '</button>' +
+      '<span>' + (ms > 0 ? '+' : '') + ms + ' ms</span><button type="button" class="imdbmod-round" data-audio="plus" aria-label="Sound 50 ms later">' + svg('<path d="M12 5v14M5 12h14"/>') + '</button></div></div>' +
+      (ms ? '<button type="button" class="imdbmod-text-button" data-audio="reset">Reset to 0</button>' : '') +
+      '<div class="imdbmod-audio-row"><div class="imdbmod-audio-text"><div class="imdbmod-audio-title">Night mode</div><div class="imdbmod-muted">Quiet dialogue louder, loud scenes softer</div></div>' +
+      '<button type="button" class="imdbmod-toggle' + (audio.night ? ' imdbmod-checked' : '') + '" role="switch" aria-checked="' + audio.night + '" data-audio="night" aria-label="Night mode"></button></div>' +
       (unconfirmed ? '<p class="imdbmod-audio-warn">Stremio\'s player didn\'t confirm this change, so it may not work in this version of Stremio.</p>' : '');
   }
 
   // ---- Styles -----------------------------------------------------------------------
+  // Values from Stremio's ModalDialog, Checkbox, Toggle, MetaRow, MetaItem and
+  // MetaPreview Links components, with its theme variables.
 
+  var MUTED = 'var(--foreground-color-secondary, color-mix(in srgb, var(--foreground-color-primary) 60%, transparent))';
   var style = document.createElement('style');
   style.textContent = [
-    '.imdbmod-modal { position: fixed; inset: 0; z-index: 99999; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.55); animation: imdbmod-in .16s ease-out; }',
-    '.imdbmod-modal-box { width: min(30rem, calc(100vw - 3rem)); max-height: calc(100vh - 4rem); display: flex; flex-direction: column; padding: 1.5rem; overflow: hidden;',
-    '  border-radius: var(--border-radius, .75rem); background: var(--modal-background-color, #0f0d20); color: var(--foreground-color-primary, #fff); box-shadow: 0 1.25rem 3rem rgba(0,0,0,.55); }',
-    '.imdbmod-modal h2 { margin: 0; font-size: 1.2rem; font-weight: 600; }',
-    '.imdbmod-modal-head { display: flex; align-items: center; justify-content: space-between; }',
-    '.imdbmod-modal-sub { display: flex; align-items: center; gap: .6rem; margin: .5rem 0 0; font-size: .85rem; color: var(--foreground-color-secondary, #cac4d0); }',
-    '.imdbmod-modal-buttons { display: flex; justify-content: flex-end; gap: .5rem; margin-top: 1.25rem; }',
-    '.imdbmod-spin { flex: none; width: 1rem; height: 1rem; border-radius: 50%; border: 2px solid rgba(255,255,255,.2); border-top-color: var(--accent-color, #7b5bf5); animation: imdbmod-spin .8s linear infinite; }',
-    '@keyframes imdbmod-spin { to { transform: rotate(360deg); } }',
-    '@keyframes imdbmod-in { from { opacity: 0; transform: translateY(-.4rem); } to { opacity: 1; transform: none; } }',
-    '.imdbmod-pill { padding: .55rem 1.1rem; border: 0; border-radius: 2rem; cursor: pointer; font: inherit; font-size: .9rem; font-weight: 600;',
-    '  background: var(--surface-background-color, rgba(255,255,255,.05)); color: var(--foreground-color-primary, #fff); }',
-    '.imdbmod-pill:hover, .imdbmod-pill:focus-visible { background: rgba(255,255,255,.12); outline: none; }',
-    '.imdbmod-pill-muted { background: transparent; color: var(--foreground-color-secondary, #cac4d0); }',
-    '.imdbmod-pill-accent, .imdbmod-pill-accent:hover { background: var(--accent-color, #7b5bf5); color: #fff; }',
-    '.imdbmod-icon-btn { display: flex; align-items: center; justify-content: center; flex: none; width: 2rem; height: 2rem; padding: 0; border: 0; border-radius: 50%;',
-    '  background: transparent; color: var(--foreground-color-secondary, #cac4d0); cursor: pointer; font: inherit; font-size: 1.2rem; }',
-    '.imdbmod-icon-btn svg { width: 1.1rem; height: 1.1rem; }',
-    '.imdbmod-icon-btn:hover:not(:disabled), .imdbmod-icon-btn:focus-visible { background: var(--surface-background-color, rgba(255,255,255,.08)); color: var(--foreground-color-primary, #fff); outline: none; }',
-    '.imdbmod-icon-btn:disabled { opacity: .25; cursor: default; }',
+    // Dialog (ModalDialog)
+    '.imdbmod-modal { position: fixed; inset: 0; z-index: 99999; display: flex; align-items: center; justify-content: center; background-color: var(--modal-backdrop-color, rgba(0,0,0,.4)); }',
+    '.imdbmod-modal-box { position: relative; display: flex; flex-direction: column; width: 32rem; max-width: 80%; max-height: 80%; padding: 0 2rem;',
+    '  border-radius: var(--border-radius); background-color: var(--modal-background-color); box-shadow: var(--outer-glow); color: var(--foreground-color-primary, var(--primary-foreground-color)); }',
+    '.imdbmod-modal-close { position: absolute; top: .5rem; right: .5rem; z-index: 2; width: 3rem; height: 3rem; padding: .5rem; border: 0; border-radius: var(--border-radius);',
+    '  background: none; color: var(--foreground-color-primary, var(--primary-foreground-color)); cursor: pointer; }',
+    '.imdbmod-modal-close svg { display: block; width: 100%; height: 100%; opacity: .4; }',
+    '.imdbmod-modal-close:hover svg, .imdbmod-modal-close:focus-visible svg { opacity: 1; }',
+    '.imdbmod-modal-close:focus-visible { outline: var(--focus-outline-size, 2px) solid var(--foreground-color-primary, var(--primary-foreground-color)); }',
+    '.imdbmod-modal-content { position: relative; z-index: 1; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }',
+    '.imdbmod-modal-title { flex: none; display: flex; align-items: center; height: 4.5rem; padding-right: 2.5rem; font-size: 1.2rem; font-weight: 500; }',
+    '.imdbmod-modal-body { flex: 1; min-height: 0; overflow-y: auto; font-size: 1rem; line-height: 1.5; }',
+    '.imdbmod-modal-body > p { margin: 0 0 1rem; }',
+    '.imdbmod-muted { color: ' + MUTED + '; }',
+    '.imdbmod-modal-buttons { flex: none; display: flex; flex-wrap: wrap; gap: 1rem; margin: 2rem 0; }',
+    // Buttons (ModalDialog .action-button): green main action, overlay for the other one.
+    '.imdbmod-action { flex: 1; display: flex; align-items: center; justify-content: center; height: 3.5rem; padding: 1.2rem; border: 0; border-radius: 3.5rem;',
+    '  background-color: var(--action-background-color, var(--secondary-accent-color)); color: var(--foreground-color-primary, var(--primary-foreground-color)); font: inherit; font-size: 1.1rem; font-weight: 700; cursor: pointer; white-space: nowrap; }',
+    '.imdbmod-action:hover { background-color: transparent; outline: var(--focus-outline-size, 2px) solid var(--action-background-color, var(--secondary-accent-color)); }',
+    '.imdbmod-action:focus-visible { outline: var(--focus-outline-size, 2px) solid var(--foreground-color-primary, var(--primary-foreground-color)); }',
+    '.imdbmod-action.imdbmod-action-secondary { background-color: var(--surface-background-color, var(--overlay-color)); }',
+    '.imdbmod-action.imdbmod-action-secondary:hover { background-color: transparent; outline-color: var(--surface-background-color, var(--overlay-color)); }',
+    '.imdbmod-action.imdbmod-action-danger { background-color: var(--danger-color, var(--danger-accent-color)); }',
+    '.imdbmod-action.imdbmod-action-danger:hover { background-color: transparent; outline-color: var(--danger-color, var(--danger-accent-color)); }',
+    // Round icon buttons and a text button
+    '.imdbmod-round { display: flex; align-items: center; justify-content: center; flex: none; width: 2.5rem; height: 2.5rem; padding: .6rem; border: 0; border-radius: 50%;',
+    '  background: none; color: var(--foreground-color-primary, var(--primary-foreground-color)); cursor: pointer; }',
+    '.imdbmod-round svg { width: 100%; height: 100%; opacity: .6; }',
+    '.imdbmod-round:hover:not(:disabled), .imdbmod-round:focus-visible { background-color: var(--surface-background-color, var(--overlay-color)); outline: none; }',
+    '.imdbmod-round:hover:not(:disabled) svg, .imdbmod-round:focus-visible svg { opacity: 1; }',
+    '.imdbmod-round:disabled { opacity: .3; cursor: default; }',
+    '.imdbmod-text-button { padding: 0; border: 0; background: none; cursor: pointer; font: inherit; font-size: .9rem; color: var(--accent-color, var(--primary-accent-color)); }',
+    '.imdbmod-text-button:hover { text-decoration: underline; }',
+    // Checkbox (Stremio Checkbox)
+    '.imdbmod-check { position: relative; flex: none; display: flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; padding: .1rem;',
+    '  border-radius: .3rem; background-color: var(--surface-background-color, var(--overlay-color)); color: var(--foreground-color-primary, var(--primary-foreground-color)); cursor: pointer; transition: background-color .2s ease-in-out;',
+    '  outline: none; outline-offset: 2px; outline-width: var(--focus-outline-size, 2px); outline-color: var(--foreground-color-primary, var(--primary-foreground-color)); }',
+    '.imdbmod-check svg { width: 100%; height: 100%; opacity: 0; }',
+    '.imdbmod-check.imdbmod-checked { background-color: var(--accent-color, var(--primary-accent-color)); }',
+    '.imdbmod-check.imdbmod-checked svg { opacity: 1; }',
+    '.imdbmod-check:hover, .imdbmod-check:focus-visible { outline-style: solid; }',
+    // Switch (Stremio Toggle)
+    '.imdbmod-toggle { position: relative; flex: none; width: 3.2rem; height: 1.7rem; padding: 0; border: 0; border-radius: 1.7rem; cursor: pointer;',
+    '  background-color: var(--surface-background-color, var(--overlay-color)); transition: background-color .1s ease-in-out; }',
+    '.imdbmod-toggle::before { content: ""; position: absolute; top: .25rem; left: .25rem; width: 1.2rem; height: 1.2rem; border-radius: 50%;',
+    '  background-color: var(--foreground-color-primary, var(--primary-foreground-color)); transition: transform .1s ease-in-out; }',
+    '.imdbmod-toggle.imdbmod-checked { background-color: var(--action-background-color, var(--secondary-accent-color)); }',
+    '.imdbmod-toggle.imdbmod-checked::before { transform: translateX(1.5rem); }',
+    '.imdbmod-toggle:focus-visible { outline: var(--focus-outline-size, 2px) solid var(--foreground-color-primary, var(--primary-foreground-color)); outline-offset: 2px; }',
     // Board rows
     '.imdbmod-rows-ordered { display: flex !important; flex-direction: column; }',
     '.imdbmod-rows-ordered > [class*="board-spotlight"] { order: -1; }',
     '.imdbmod-rows-ordered > [class*="board-row"] + [class*="board-row"] { margin-top: 0 !important; }',
     '[data-imdbmod-rowhidden] { display: none !important; }',
-    '.imdbmod-rows-edit { order: 99999; display: flex; align-items: center; gap: .5rem; margin: .5rem auto 2rem; padding: .7rem 1.3rem; border: 0; border-radius: 3rem; cursor: pointer;',
-    '  background: var(--surface-background-color, rgba(255,255,255,.05)); color: var(--foreground-color-secondary, #cac4d0); font: inherit; font-size: .9rem; font-weight: 600; }',
-    '.imdbmod-rows-edit svg { width: 1.1rem; height: 1.1rem; }',
-    '.imdbmod-rows-edit:hover, .imdbmod-rows-edit:focus-visible { background: rgba(255,255,255,.12); color: var(--foreground-color-primary, #fff); outline: none; }',
-    '.imdbmod-rows-list { list-style: none; margin: 1rem 0 0; padding: 0; overflow-y: auto; border-top: 1px solid rgba(255,255,255,.06); }',
-    '.imdbmod-rows-list li { display: flex; align-items: center; gap: .25rem; padding: .35rem 0; border-bottom: 1px solid rgba(255,255,255,.06); }',
-    '.imdbmod-rows-list label { flex: 1; min-width: 0; display: flex; align-items: center; gap: .75rem; cursor: pointer; font-size: .9rem; }',
-    '.imdbmod-rows-list label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
-    // Stremio turns off the native checkbox look, so draw one (same as the source Sort by list).
-    '.imdbmod-rows-list input { -webkit-appearance: none; appearance: none; flex: none; width: 1.25rem; height: 1.25rem; margin: 0; border-radius: .3rem; cursor: pointer;',
-    '  border: 2px solid color-mix(in srgb, var(--foreground-color-primary, #fff) 40%, transparent); background: transparent no-repeat center / .85rem; }',
-    '.imdbmod-rows-list input:checked { border-color: var(--action-background-color, #22b365); background-color: var(--action-background-color, #22b365);',
-    '  background-image: url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27 fill=%27none%27 stroke=%27%23fff%27 stroke-width=%273.5%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27%3E%3Cpath d=%27M20 6 9 17l-5-5%27/%3E%3C/svg%3E"); }',
-    '.imdbmod-rows-list input:focus-visible { outline: 2px solid var(--accent-color, #7b5bf5); outline-offset: 2px; }',
-    '.imdbmod-rows-list input:not(:checked) + span { opacity: .5; }',
-    // More like this
-    '.imdbmod-similar { cursor: pointer; }',
-    '.imdbmod-similar > svg { width: 1.5rem; height: 1.5rem; flex: none; }',
-    '.imdbmod-similar-dialog .imdbmod-modal-box { width: min(46rem, calc(100vw - 3rem)); }',
-    '.imdbmod-similar-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr)); gap: 1rem .75rem; margin-top: 1rem; overflow-y: auto; padding: .25rem; }',
-    '.imdbmod-similar-item { display: flex; flex-direction: column; gap: .3rem; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }',
-    '.imdbmod-similar-poster { position: relative; display: block; aspect-ratio: 2 / 3; border-radius: .5rem; overflow: hidden; background: var(--surface-background-color, rgba(255,255,255,.05)); }',
-    '.imdbmod-similar-poster img { width: 100%; height: 100%; object-fit: cover; display: block; }',
-    '.imdbmod-similar-item:hover .imdbmod-similar-poster, .imdbmod-similar-item:focus-visible .imdbmod-similar-poster { box-shadow: 0 0 0 2px var(--accent-color, #7b5bf5); }',
-    '.imdbmod-similar-item:focus-visible { outline: none; }',
-    '.imdbmod-similar-name { font-size: .8rem; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
-    '.imdbmod-similar-year { font-size: .75rem; color: var(--foreground-color-secondary, #cac4d0); margin-top: -.2rem; }',
-    // Player audio
-    '.imdbmod-audio-btn { display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--player-foreground-color, #fff); }',
+    // "Edit home rows": same pill as Stremio's Genres / Cast links.
+    '.imdbmod-rows-edit { order: 99999; display: flex; align-items: center; gap: .6rem; height: 2.5rem; margin: 1rem auto 2.5rem; padding: 0 1.25rem; border: 0; border-radius: 999px;',
+    '  background-color: var(--surface-background-color, var(--overlay-color)); color: var(--foreground-color-primary, var(--primary-foreground-color)); font: inherit; font-size: 1rem; font-weight: 500; cursor: pointer; transition: background-color .15s; }',
+    '.imdbmod-rows-edit svg { width: 1.2rem; height: 1.2rem; opacity: .6; }',
+    '.imdbmod-rows-edit:hover, .imdbmod-rows-edit:focus-visible { background-color: rgba(255,255,255,.12); outline: none; }',
+    '.imdbmod-rows-list { list-style: none; margin: 0; padding: 0; }',
+    '.imdbmod-rows-list li { display: flex; align-items: center; gap: .25rem; padding: .25rem 0; }',
+    '.imdbmod-rows-list .imdbmod-check { margin: 0 .75rem 0 .3rem; }',
+    '.imdbmod-rows-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }',
+    '.imdbmod-rows-list li.imdbmod-off .imdbmod-rows-name { opacity: .4; }',
+    // More like this row (MetaPreview Links label + MetaItem posters)
+    '.imdbmod-similar-row { flex: none; padding: 2.5rem 0 1rem; overflow: visible; }',
+    '.imdbmod-similar-label { margin-bottom: .25rem; }',
+    '.imdbmod-similar-frame { position: relative; margin: 0 -1rem; }',
+    '.imdbmod-similar-track { display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; scrollbar-width: none; overscroll-behavior-x: contain; }',
+    '.imdbmod-similar-track::-webkit-scrollbar { display: none; }',
+    '.imdbmod-similar-item { flex: none; display: flex; flex-direction: column; width: 9.5rem; padding: 1rem; scroll-snap-align: start; color: var(--foreground-color-primary, var(--primary-foreground-color)); text-decoration: none; outline: none; }',
+    '.imdbmod-similar-poster { position: relative; display: block; padding-top: calc(100% * var(--poster-shape-ratio, 1.464)); border-radius: var(--border-radius); overflow: hidden;',
+    '  background-color: var(--surface-background-color, var(--overlay-color)); transition: scale .1s ease-out; }',
+    '.imdbmod-similar-poster img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .9; transition: transform .1s ease-out; }',
+    '.imdbmod-similar-item:hover .imdbmod-similar-poster, .imdbmod-similar-item:focus-visible .imdbmod-similar-poster { box-shadow: 0 0 0 .2rem var(--foreground-color-primary, var(--primary-foreground-color)); }',
+    '.imdbmod-similar-item:hover img, .imdbmod-similar-item:focus-visible img { transform: scale(1.05); }',
+    '.imdbmod-similar-item:active .imdbmod-similar-poster { scale: .95; }',
+    '.imdbmod-similar-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; height: 4rem; padding: 0 .5rem;',
+    '  font-weight: 600; text-align: center; line-height: 1.3; padding-top: .75rem; }',
+    '.imdbmod-placeholder .imdbmod-similar-poster { animation: imdbmod-pulse-bg 1.4s ease-in-out infinite; }',
+    '@keyframes imdbmod-pulse-bg { 50% { opacity: .5; } }',
+    '.imdbmod-similar-arrow { position: absolute; top: calc(50% - 3rem); z-index: 2; display: flex; align-items: center; justify-content: center; width: 3rem; height: 3rem; padding: .7rem;',
+    '  border: 0; border-radius: 50%; background-color: var(--modal-background-color); box-shadow: var(--outer-glow); color: var(--foreground-color-primary, var(--primary-foreground-color)); cursor: pointer;',
+    '  opacity: 0; pointer-events: none; transition: opacity .15s; }',
+    '.imdbmod-similar-arrow svg { width: 100%; height: 100%; }',
+    '.imdbmod-similar-prev { left: .25rem; }',
+    '.imdbmod-similar-next { right: .25rem; }',
+    '.imdbmod-similar-row:hover.imdbmod-can-prev .imdbmod-similar-prev, .imdbmod-similar-row:hover.imdbmod-can-next .imdbmod-similar-next { opacity: 1; pointer-events: auto; }',
+    '.imdbmod-similar-arrow:hover { background-color: var(--accent-color, var(--primary-accent-color)); }',
+    // Player audio menu (like Stremio's player menus)
+    '.imdbmod-audio-btn { display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--foreground-color-primary, var(--primary-foreground-color)); }',
     '.imdbmod-audio-btn svg { width: var(--imdbmod-icon, 1.5rem); height: var(--imdbmod-icon, 1.5rem); }',
-    '.imdbmod-audio { position: fixed; right: 1.5rem; bottom: 6.5rem; z-index: 99999; width: min(21rem, calc(100vw - 3rem)); padding: .5rem 1.25rem 1rem;',
-    '  border-radius: var(--border-radius, .75rem); background: var(--modal-background-color, #0f0d20); color: var(--foreground-color-primary, #fff); box-shadow: 0 1.25rem 3rem rgba(0,0,0,.55); animation: imdbmod-in .16s ease-out; }',
-    '.imdbmod-audio-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-top: .75rem; }',
-    '.imdbmod-audio-title { font-size: .95rem; font-weight: 600; }',
-    '.imdbmod-audio-sub { margin-top: .15rem; font-size: .78rem; color: var(--foreground-color-secondary, #cac4d0); }',
-    '.imdbmod-audio-steps { display: flex; align-items: center; gap: .25rem; font-size: .85rem; font-variant-numeric: tabular-nums; }',
-    '.imdbmod-audio-steps span { min-width: 4.2rem; text-align: center; }',
-    '.imdbmod-audio-link { margin-top: .35rem; padding: 0; border: 0; background: none; cursor: pointer; font: inherit; font-size: .78rem; font-weight: 600; color: var(--accent-color, #7b5bf5); }',
-    '.imdbmod-switch { position: relative; flex: none; width: 2.6rem; height: 1.5rem; padding: 0; border: 0; border-radius: 1rem; cursor: pointer; background: rgba(255,255,255,.2); transition: background .15s; }',
-    '.imdbmod-switch span { position: absolute; top: .2rem; left: .2rem; width: 1.1rem; height: 1.1rem; border-radius: 50%; background: #fff; transition: transform .15s; }',
-    '.imdbmod-switch[aria-checked="true"] { background: var(--accent-color, #7b5bf5); }',
-    '.imdbmod-switch[aria-checked="true"] span { transform: translateX(1.1rem); }',
-    '.imdbmod-switch:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }',
-    '.imdbmod-audio-warn { margin: .85rem 0 0; font-size: .78rem; line-height: 1.45; color: var(--foreground-color-secondary, #cac4d0); }'
+    '.imdbmod-audio { position: fixed; right: 2rem; bottom: 7rem; z-index: 99999; width: 22rem; max-width: calc(100vw - 4rem); padding: 1.25rem 1.5rem 1.5rem;',
+    '  border-radius: var(--border-radius); background-color: var(--modal-background-color); box-shadow: var(--outer-glow); color: var(--foreground-color-primary, var(--primary-foreground-color)); }',
+    '.imdbmod-audio-heading { margin-bottom: .5rem; font-size: .95rem; font-weight: 700; text-transform: uppercase; opacity: .3; }',
+    '.imdbmod-audio-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .75rem 0; }',
+    '.imdbmod-audio-text { min-width: 0; }',
+    '.imdbmod-audio-title { font-size: 1rem; font-weight: 500; }',
+    '.imdbmod-audio-text .imdbmod-muted { margin-top: .2rem; font-size: .9rem; }',
+    '.imdbmod-audio-steps { display: flex; align-items: center; gap: .25rem; font-variant-numeric: tabular-nums; }',
+    '.imdbmod-audio-steps .imdbmod-round { background-color: var(--surface-background-color, var(--overlay-color)); }',
+    '.imdbmod-audio-steps span { min-width: 4.5rem; text-align: center; font-weight: 500; }',
+    '.imdbmod-audio .imdbmod-text-button { margin: -.25rem 0 .25rem; }',
+    '.imdbmod-audio-warn { margin: .75rem 0 0; font-size: .9rem; line-height: 1.5; color: var(--warning-color, var(--warning-accent-color)); }'
   ].join('\n');
   document.documentElement.appendChild(style);
 
@@ -426,7 +512,7 @@
     requestAnimationFrame(function () {
       scheduled = false;
       if (isBoard()) applyRows();
-      addSimilarButton();
+      addSimilarRow();
       if (isPlayer()) addAudioButton(); else if (popover) closeAudio();
     });
   }
@@ -434,7 +520,7 @@
     new MutationObserver(function (mutations) {
       for (var i = 0; i < mutations.length; i++) {
         var t = mutations[i].target;
-        if (!(t.closest && t.closest('.imdbmod-modal, .imdbmod-audio, .imdbmod-rows-edit, .imdbmod-similar, .imdbmod-audio-btn'))) return schedule();
+        if (!(t.closest && t.closest('.imdbmod-modal, .imdbmod-audio, .imdbmod-rows-edit, .imdbmod-similar-row, .imdbmod-audio-btn'))) return schedule();
       }
     }).observe(document.body, { childList: true, subtree: true });
     window.addEventListener('hashchange', schedule);

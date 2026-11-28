@@ -777,56 +777,51 @@
   }
 
   var QUALITY = ['', 'SD', '720p', '1080p', '4K'];
+  // Uses the Stremio-style dialog from features.js (window.imdbmodDialog).
   function showSeasonDialog(view) {
-    if (!seasonDialog) {
-      seasonDialog = document.createElement('div');
-      seasonDialog.className = 'imdbmod-season';
-      seasonDialog.setAttribute('role', 'dialog');
-      seasonDialog.setAttribute('aria-modal', 'true');
-      seasonDialog.addEventListener('click', onSeasonDialogClick);
-      document.body.appendChild(seasonDialog);
-    }
-    seasonDialog.__view = view;
-    var html = '<div class="imdbmod-season-box">';
+    var html;
     if (view.state === 'loading' || view.state === 'done') {
-      html += '<h2>Download ' + esc(view.label) + '</h2><p class="imdbmod-season-text">' + (view.state === 'loading' ? '<span class="imdbmod-season-spin"></span>' : '') + esc(view.text) + '</p>' +
-        '<div class="imdbmod-season-buttons"><button type="button" class="imdbmod-dl-link" data-season="cancel">' + (view.state === 'loading' ? 'Cancel' : 'Close') + '</button></div>';
+      html = '<div class="imdbmod-modal-title">Download ' + esc(view.label) + '</div><div class="imdbmod-modal-body"><p class="imdbmod-season-text imdbmod-muted">' +
+        (view.state === 'loading' ? '<span class="imdbmod-season-spin"></span>' : '') + esc(view.text) + '</p></div>' +
+        '<div class="imdbmod-modal-buttons"><button type="button" class="imdbmod-action imdbmod-action-secondary" data-close>' + (view.state === 'loading' ? 'Cancel' : 'Close') + '</button></div>';
     } else {
       var known = view.plan.filter(function (p) { return p.facts.size > 0; });
       var gb = known.reduce(function (sum, p) { return sum + p.facts.size; }, 0);
-      var sizeText = known.length ? ' (about ' + (gb >= 10 ? Math.round(gb) : gb.toFixed(1)) + ' GB' + (known.length < view.plan.length ? ' plus ' + (view.plan.length - known.length) + ' of unknown size' : '') + ')' : '';
+      var sizeText = known.length ? 'About ' + (gb >= 10 ? Math.round(gb) : gb.toFixed(1)) + ' GB' + (known.length < view.plan.length ? ', plus ' + (view.plan.length - known.length) + ' of unknown size' : '') + '. ' : '';
       var count = view.plan.length === 1 ? '1 episode' : view.plan.length + ' episodes';
-      html += '<h2>' + (view.plan.length ? 'Download ' + count + ' of ' + esc(view.label) + '?' : 'Nothing new to download') + '</h2>';
+      var summary = [view.show.name, count, known.length ? 'about ' + (gb >= 10 ? Math.round(gb) : gb.toFixed(1)) + ' GB' : ''].filter(Boolean).join(' · ');
+      html = '<div class="imdbmod-modal-title">' + (view.plan.length ? 'Download ' + esc(view.label) : 'Nothing new to download') + '</div><div class="imdbmod-modal-body">' +
+        '<p class="imdbmod-season-summary imdbmod-muted">' + esc(view.plan.length ? summary : view.show.name) + '</p>';
       if (view.plan.length) {
-        html += '<p class="imdbmod-season-text">' + esc(view.show.name) + esc(sizeText) + '. They download one at a time, and keep going after you close Stremio. ' +
-          'Picked with your source sort and filters.</p><ul class="imdbmod-season-list">' + view.plan.map(function (p) {
-            var bits = [QUALITY[p.facts.quality], p.facts.size > 0 ? (p.facts.size >= 1 ? p.facts.size.toFixed(1) + ' GB' : Math.round(p.facts.size * 1024) + ' MB') : ''].filter(Boolean);
-            return '<li><span class="imdbmod-season-ep">E' + pad(p.ep) + '</span><span class="imdbmod-season-name">' + esc(p.name) + '</span><span class="imdbmod-season-meta">' + esc(bits.join(' · ')) + '</span></li>';
-          }).join('') + '</ul>';
+        html += '<ul class="imdbmod-season-list">' + view.plan.map(function (p) {
+          var q = QUALITY[p.facts.quality];
+          var sz = p.facts.size > 0 ? (p.facts.size >= 1 ? p.facts.size.toFixed(1) + ' GB' : Math.round(p.facts.size * 1024) + ' MB') : '';
+          return '<li><span class="imdbmod-season-ep">' + pad(p.ep) + '</span><span class="imdbmod-season-name">' + esc(p.name || 'Episode ' + p.ep) + '</span>' +
+            (q ? '<span class="imdbmod-season-q">' + q + '</span>' : '') + '<span class="imdbmod-season-size">' + esc(sz) + '</span></li>';
+        }).join('') + '</ul>';
       }
-      if (view.have.length) html += '<p class="imdbmod-season-note">Already in Downloads: ' + esc(view.have.join(', ')) + '</p>';
-      if (view.skipped.length) html += '<p class="imdbmod-season-note">No source' + (filterOn.length ? ' that matches your filters' : '') + ': ' + esc(view.skipped.join(', ')) + '</p>';
-      html += '<div class="imdbmod-season-buttons"><button type="button" class="imdbmod-dl-link imdbmod-dl-muted" data-season="cancel">' + (view.plan.length ? 'Cancel' : 'Close') + '</button>' +
-        (view.plan.length ? '<button type="button" class="imdbmod-dl-link imdbmod-season-go" data-season="go">Download ' + count + '</button>' : '') + '</div>';
+      if (view.have.length) html += '<p class="imdbmod-season-note imdbmod-muted">Already in Downloads: ' + esc(view.have.join(', ')) + '</p>';
+      if (view.skipped.length) html += '<p class="imdbmod-season-note imdbmod-muted">No source' + (filterOn.length ? ' that matches your filters' : '') + ': ' + esc(view.skipped.join(', ')) + '</p>';
+      if (view.plan.length) html += '<p class="imdbmod-season-note imdbmod-muted">Episodes download one at a time and keep going after you close Stremio. Sources follow your Sort by and Filters' + (sizeText && known.length < view.plan.length ? '; ' + (view.plan.length - known.length) + ' of unknown size' : '') + '.</p>';
+      html += '</div><div class="imdbmod-modal-buttons"><button type="button" class="imdbmod-action imdbmod-action-secondary" data-close>' + (view.plan.length ? 'Cancel' : 'Close') + '</button>' +
+        (view.plan.length ? '<button type="button" class="imdbmod-action" data-season="go">Download ' + count + '</button>' : '') + '</div>';
     }
-    seasonDialog.innerHTML = html + '</div>';
-    var go = seasonDialog.querySelector('.imdbmod-season-go') || seasonDialog.querySelector('[data-season="cancel"]');
-    if (go && view.state !== 'loading') go.focus();
+    if (!seasonDialog) {
+      seasonDialog = window.imdbmodDialog('imdbmod-season', html, function (e) {
+        if (!e.target.closest('[data-season="go"]')) return;
+        var v = seasonDialog.__view;
+        seasonDialog.close();
+        queueSeason(v);
+      });
+      seasonDialog.onclose = function () { seasonRun++; seasonDialog = null; };
+    } else {
+      seasonDialog.setContent(html);
+    }
+    seasonDialog.__view = view;
+    var go = seasonDialog.querySelector('[data-season="go"]');
+    if (go) go.focus();
   }
-  function closeSeasonDialog() {
-    seasonRun++;
-    if (seasonDialog) { seasonDialog.remove(); seasonDialog = null; }
-  }
-  function onSeasonDialogClick(e) {
-    if (e.target === seasonDialog) return closeSeasonDialog();    // click outside the box
-    var b = e.target.closest('[data-season]');
-    if (!b) return;
-    if (b.getAttribute('data-season') === 'cancel') return closeSeasonDialog();
-    var view = seasonDialog.__view;
-    closeSeasonDialog();
-    queueSeason(view);
-  }
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && seasonDialog) { e.stopPropagation(); closeSeasonDialog(); } }, true);
+  function closeSeasonDialog() { if (seasonDialog) seasonDialog.close(); }
 
   function queueSeason(view) {
     if (!folderChosen) {
@@ -1120,15 +1115,15 @@
   var style = document.createElement('style');
   style.textContent = [
     // Top bar button
-    '.imdbmod-dl-nav { position: relative; display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--foreground-color-primary, #fff); }',
+    '.imdbmod-dl-nav { position: relative; display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--foreground-color-primary, var(--primary-foreground-color)); }',
     '.imdbmod-dl-nav > svg { width: var(--imdbmod-icon, 1.5rem); height: var(--imdbmod-icon, 1.5rem); overflow: hidden; }',
     '.imdbmod-dl-count { position: absolute; top: .55rem; right: .45rem; min-width: 1.05rem; height: 1.05rem; padding: 0 .25rem; display: none;',
-    '  border-radius: 1rem; background: var(--accent-color, #7b5bf5); color: #fff; font-size: .65rem; font-weight: 700; line-height: 1.05rem; text-align: center; }',
+    '  border-radius: 1rem; background: var(--accent-color, var(--primary-accent-color)); color: #fff; font-size: .65rem; font-weight: 700; line-height: 1.05rem; text-align: center; }',
     '.imdbmod-dl-active .imdbmod-dl-count { display: block; animation: imdbmod-pulse 1.6s ease-in-out infinite; }',
     '.imdbmod-dl-active .imdbmod-arrow, .imdbmod-dl-ringbtn[data-status="running"] .imdbmod-arrow { animation: imdbmod-drop 1.4s ease-in-out infinite; }',
     '.imdbmod-arrow { transform-box: fill-box; }',
     '@keyframes imdbmod-drop { 0% { transform: translateY(-35%); opacity: 0; } 30% { opacity: 1; } 70% { transform: translateY(0); opacity: 1; } 100% { transform: translateY(15%); opacity: 0; } }',
-    '@keyframes imdbmod-pulse { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent-color, #7b5bf5) 60%, transparent); } 50% { box-shadow: 0 0 0 .3rem transparent; } }',
+    '@keyframes imdbmod-pulse { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent-color, var(--primary-accent-color)) 60%, transparent); } 50% { box-shadow: 0 0 0 .3rem transparent; } }',
     // Player button
     '.imdbmod-dl-ringbtn { display: flex; align-items: center; justify-content: center; cursor: pointer; }',
     // Source rows: our button sits next to Stremio's play button, same size and look.
@@ -1138,68 +1133,69 @@
     '.imdbmod-dl-source[data-status="idle"] .imdbmod-dl-state svg { width: var(--imdbmod-icon, 1rem); height: var(--imdbmod-icon, 1rem); }',
     '.imdbmod-dl-source:hover { filter: brightness(1.25); }',
     '[data-imdbmod-hidden] { display: none !important; }',
-    '.imdbmod-sr-desc { margin-top: .35rem; font-size: .9rem; line-height: 1.45; color: var(--foreground-color-secondary, #cac4d0); overflow-wrap: anywhere; }',
+    '.imdbmod-sr-desc { margin-top: .35rem; font-size: .9rem; line-height: 1.45; color: var(--foreground-color-secondary, color-mix(in srgb, var(--foreground-color-primary) 60%, transparent)); overflow-wrap: anywhere; }',
     '.imdbmod-sr-chips { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1rem; margin-top: .3rem; }',
-    '.imdbmod-sr-chip { display: inline-flex; align-items: center; gap: .35rem; white-space: nowrap; color: var(--foreground-color-primary, #fff); opacity: .85; }',
+    '.imdbmod-sr-chip { display: inline-flex; align-items: center; gap: .35rem; white-space: nowrap; color: var(--foreground-color-primary, var(--primary-foreground-color)); opacity: .85; }',
     // Sort dropdown: same look as Stremio's addon picker in this list.
-    '.imdbmod-srcsort { position: relative; z-index: 20; overflow: visible !important; margin-top: .5rem; border-radius: 2.5rem; background-color: var(--surface-background-color, rgba(255,255,255,.05)); color: var(--foreground-color-primary, #fff); }',
+    '.imdbmod-srcsort { position: relative; z-index: 20; overflow: visible !important; margin-top: .5rem; border-radius: 2.5rem; background-color: var(--surface-background-color, var(--overlay-color)); color: var(--foreground-color-primary, var(--primary-foreground-color)); }',
     '.imdbmod-srcsort-button { display: flex; align-items: center; justify-content: space-between; gap: .5rem; height: 3rem; padding: 0 1.125rem; border-radius: 2.5rem;',
     '  font-size: .875rem; font-weight: 600; cursor: pointer; outline: none; transition: background-color .15s cubic-bezier(.2,.7,.2,1); }',
-    '.imdbmod-srcsort-button:hover, .imdbmod-srcsort-button:focus-visible { background-color: color-mix(in srgb, var(--foreground-color-primary, #fff) 10%, transparent); }',
+    '.imdbmod-srcsort-button:hover, .imdbmod-srcsort-button:focus-visible { background-color: color-mix(in srgb, var(--foreground-color-primary, var(--primary-foreground-color)) 10%, transparent); }',
     '.imdbmod-srcsort-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
     '.imdbmod-srcsort-button svg { width: 1rem; height: 1rem; flex: none; transition: transform .15s; }',
     '.imdbmod-srcsort.imdbmod-open .imdbmod-srcsort-button svg { transform: rotate(180deg); }',
     '.imdbmod-srcsort-list { display: none; position: absolute; left: 0; top: 100%; width: 100%; z-index: 10; overflow: auto; max-height: 21rem;',
-    '  background: var(--modal-background-color, #0f0d20); border-radius: var(--border-radius, .75rem); box-shadow: var(--outer-glow, 0 0 15px rgba(123,91,245,.37)); }',
+    '  background: var(--modal-background-color); border-radius: var(--border-radius); box-shadow: var(--outer-glow); }',
     '.imdbmod-srcsort.imdbmod-open .imdbmod-srcsort-list { display: block; }',
     '.imdbmod-srcsort-option { display: flex; align-items: center; height: 3rem; padding: 1rem; font-size: var(--font-size-normal, 1rem); cursor: pointer; outline: none; }',
     '.imdbmod-srcsort-option span { flex: 1; }',
     '[data-imdbmod-filtered] { display: none !important; }',
     '.imdbmod-srcfilter { position: relative; z-index: 19; display: flex; flex-direction: column; gap: .5rem; margin-top: .6rem; overflow: visible !important; }',
     '.imdbmod-srcfilter-search { display: flex; align-items: center; gap: .6rem; height: 3rem; padding: 0 .375rem 0 1.125rem; border-radius: 2.5rem; cursor: text;',
-    '  background-color: var(--surface-background-color, rgba(255,255,255,.05)); color: var(--foreground-color-secondary, #cac4d0); }',
-    '.imdbmod-srcfilter-search:focus-within { box-shadow: inset 0 0 0 2px var(--accent-color, #7b5bf5); }',
+    '  background-color: var(--surface-background-color, var(--overlay-color)); color: var(--foreground-color-secondary, color-mix(in srgb, var(--foreground-color-primary) 60%, transparent)); }',
+    '.imdbmod-srcfilter-search:focus-within { box-shadow: inset 0 0 0 2px var(--accent-color, var(--primary-accent-color)); }',
     '.imdbmod-srcfilter-search > svg { width: 1.1rem; height: 1.1rem; flex: none; opacity: .7; }',
-    '.imdbmod-srcfilter-search input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--foreground-color-primary, #fff); font: inherit; font-size: .875rem; }',
-    '.imdbmod-srcfilter-search input::placeholder { color: var(--foreground-color-secondary, #cac4d0); opacity: .7; }',
+    '.imdbmod-srcfilter-search input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--foreground-color-primary, var(--primary-foreground-color)); font: inherit; font-size: .875rem; }',
+    '.imdbmod-srcfilter-search input::placeholder { color: var(--foreground-color-secondary, color-mix(in srgb, var(--foreground-color-primary) 60%, transparent)); opacity: .7; }',
     '.imdbmod-srcfilter-toggle { flex: none; display: flex; align-items: center; gap: .4rem; height: 2.25rem; padding: 0 .8rem; border: 0; border-radius: 2rem; cursor: pointer;',
-    '  background: transparent; color: var(--foreground-color-primary, #fff); font: inherit; font-size: .8rem; font-weight: 600; }',
+    '  background: transparent; color: var(--foreground-color-primary, var(--primary-foreground-color)); font: inherit; font-size: .8rem; font-weight: 600; }',
     '.imdbmod-srcfilter-toggle svg { width: 1rem; height: 1rem; }',
-    '.imdbmod-srcfilter-toggle:hover, .imdbmod-srcfilter-toggle:focus-visible, .imdbmod-open .imdbmod-srcfilter-toggle { background-color: color-mix(in srgb, var(--foreground-color-primary, #fff) 10%, transparent); outline: none; }',
+    '.imdbmod-srcfilter-toggle:hover, .imdbmod-srcfilter-toggle:focus-visible, .imdbmod-open .imdbmod-srcfilter-toggle { background-color: color-mix(in srgb, var(--foreground-color-primary, var(--primary-foreground-color)) 10%, transparent); outline: none; }',
     '.imdbmod-srcfilter-count:empty { display: none; }',
-    '.imdbmod-srcfilter-count { min-width: 1.15rem; height: 1.15rem; padding: 0 .3rem; border-radius: 1rem; background: var(--accent-color, #7b5bf5); color: #fff; font-size: .7rem; line-height: 1.15rem; text-align: center; }',
+    '.imdbmod-srcfilter-count { min-width: 1.15rem; height: 1.15rem; padding: 0 .3rem; border-radius: 1rem; background: var(--accent-color, var(--primary-accent-color)); color: #fff; font-size: .7rem; line-height: 1.15rem; text-align: center; }',
     '.imdbmod-srcfilter-list { display: none; position: absolute; left: 0; right: 0; top: 3.25rem; z-index: 10; max-height: 21rem; overflow: auto; padding: .5rem 1rem 1rem;',
-    '  border-radius: var(--border-radius, .75rem); background-color: var(--modal-background-color, #0f0d20); box-shadow: var(--outer-glow, 0 0 1rem rgba(0,0,0,.5)); }',
+    '  border-radius: var(--border-radius); background-color: var(--modal-background-color); box-shadow: var(--outer-glow); }',
     '.imdbmod-srcfilter.imdbmod-open .imdbmod-srcfilter-list { display: block; }',
-    '.imdbmod-srcfilter-group p { margin: .6rem 0 .45rem; font-size: .75rem; font-weight: 600; color: var(--foreground-color-secondary, #cac4d0); }',
-    '.imdbmod-srcfilter-none { margin: .5rem 0 0; font-size: .85rem; color: var(--foreground-color-secondary, #cac4d0); }',
+    '.imdbmod-srcfilter-group p { margin: .6rem 0 .45rem; font-size: .75rem; font-weight: 600; color: var(--foreground-color-secondary, color-mix(in srgb, var(--foreground-color-primary) 60%, transparent)); }',
+    '.imdbmod-srcfilter-none { margin: .5rem 0 0; font-size: .85rem; color: var(--foreground-color-secondary, color-mix(in srgb, var(--foreground-color-primary) 60%, transparent)); }',
     '.imdbmod-srcfilter-chips { display: flex; flex-wrap: wrap; gap: .4rem; }',
     '.imdbmod-srcfilter-chip { height: 2rem; padding: 0 .85rem; border: 0; border-radius: 2rem; cursor: pointer; font: inherit; font-size: .8rem; font-weight: 600;',
-    '  background-color: var(--surface-background-color, rgba(255,255,255,.05)); color: var(--foreground-color-primary, #fff); }',
-    '.imdbmod-srcfilter-chip:hover, .imdbmod-srcfilter-chip:focus-visible { background-color: color-mix(in srgb, var(--foreground-color-primary, #fff) 12%, transparent); outline: none; }',
-    '.imdbmod-srcfilter-chip[aria-pressed="true"] { background-color: var(--accent-color, #7b5bf5); color: #fff; }',
+    '  background-color: var(--surface-background-color, var(--overlay-color)); color: var(--foreground-color-primary, var(--primary-foreground-color)); }',
+    '.imdbmod-srcfilter-chip:hover, .imdbmod-srcfilter-chip:focus-visible { background-color: color-mix(in srgb, var(--foreground-color-primary, var(--primary-foreground-color)) 12%, transparent); outline: none; }',
+    '.imdbmod-srcfilter-chip[aria-pressed="true"] { background-color: var(--accent-color, var(--primary-accent-color)); color: #fff; }',
     '.imdbmod-srcfilter-lang { padding: 0 .6rem; font-size: 1rem; }',
-    '.imdbmod-srcfilter-active { display: flex; align-items: center; gap: .5rem; font-size: .8rem; color: var(--foreground-color-secondary, #cac4d0); }',
+    '.imdbmod-srcfilter-active { display: flex; align-items: center; gap: .5rem; font-size: .8rem; color: var(--foreground-color-secondary, color-mix(in srgb, var(--foreground-color-primary) 60%, transparent)); }',
     '.imdbmod-srcfilter-active:empty { display: none; }',
     '.imdbmod-srcfilter-tags { flex: 1; min-width: 0; display: flex; gap: .3rem; overflow-x: auto; scrollbar-width: none; }',
     '.imdbmod-srcfilter-tags::-webkit-scrollbar { display: none; }',
     '.imdbmod-srcfilter-tag { flex: none; display: flex; align-items: center; gap: .3rem; height: 1.6rem; padding: 0 .55rem; border: 0; border-radius: 2rem; cursor: pointer;',
-    '  background: color-mix(in srgb, var(--accent-color, #7b5bf5) 30%, transparent); color: var(--foreground-color-primary, #fff); font: inherit; font-size: .75rem; font-weight: 600; }',
+    '  background: color-mix(in srgb, var(--accent-color, var(--primary-accent-color)) 30%, transparent); color: var(--foreground-color-primary, var(--primary-foreground-color)); font: inherit; font-size: .75rem; font-weight: 600; }',
     '.imdbmod-srcfilter-tag span { opacity: .7; }',
-    '.imdbmod-srcfilter-tag:hover, .imdbmod-srcfilter-tag:focus-visible { background: var(--accent-color, #7b5bf5); outline: none; }',
+    '.imdbmod-srcfilter-tag:hover, .imdbmod-srcfilter-tag:focus-visible { background: var(--accent-color, var(--primary-accent-color)); outline: none; }',
     '.imdbmod-srcfilter-shown { flex: none; white-space: nowrap; }',
-    '.imdbmod-srcfilter-clear { flex: none; border: 0; padding: .2rem .1rem; background: none; cursor: pointer; font: inherit; font-weight: 600; color: var(--accent-color, #7b5bf5); }',
-    '.imdbmod-srcsort-check { flex: none; display: flex; align-items: center; justify-content: center; width: 1.25rem; height: 1.25rem; margin-right: 1rem; border-radius: .3rem;',
-    '  border: 2px solid color-mix(in srgb, var(--foreground-color-primary, #fff) 40%, transparent); font-size: .75rem; font-weight: 700; color: #fff; }',
-    '.imdbmod-srcsort-check svg { width: .9rem; height: .9rem; }',
-    '.imdbmod-srcsort-option[aria-selected="true"] .imdbmod-srcsort-check { border-color: var(--action-background-color, #22b365); background-color: var(--action-background-color, #22b365); }',
-    '.imdbmod-srcsort-option:hover, .imdbmod-srcsort-option:focus-visible { background-color: var(--surface-background-color, rgba(255,255,255,.05)); }',
+    '.imdbmod-srcfilter-clear { flex: none; border: 0; padding: .2rem .1rem; background: none; cursor: pointer; font: inherit; font-weight: 600; color: var(--accent-color, var(--primary-accent-color)); }',
+    // Same as Stremio's Checkbox: overlay box, purple when ticked.
+    '.imdbmod-srcsort-check { flex: none; display: flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; padding: .1rem; margin-right: 1rem;',
+    '  border-radius: .3rem; background-color: var(--surface-background-color, var(--overlay-color)); font-size: .8rem; font-weight: 700; color: var(--foreground-color-primary, var(--primary-foreground-color)); transition: background-color .2s ease-in-out; }',
+    '.imdbmod-srcsort-check svg { width: 100%; height: 100%; }',
+    '.imdbmod-srcsort-option[aria-selected="true"] .imdbmod-srcsort-check { background-color: var(--accent-color, var(--primary-accent-color)); }',
+    '.imdbmod-srcsort-option:hover, .imdbmod-srcsort-option:focus-visible { background-color: var(--surface-background-color, var(--overlay-color)); }',
     '.imdbmod-sr-flags { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .6em; margin-top: .3rem; }',
     '.imdbmod-sr-chip svg { width: 1em; height: 1em; flex: none; opacity: .65; }',
     // The glyph box is exactly the size of Stremio's other player icons; while downloading,
     // the ring fills that box and a smaller arrow / pause / tick sits inside it.
     '.imdbmod-dl-glyph { position: relative; display: flex; align-items: center; justify-content: center; width: var(--imdbmod-icon, 2rem); height: var(--imdbmod-icon, 2rem); }',
-    '.imdbmod-dl-state { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; color: var(--player-foreground-color, #fff); }',
+    '.imdbmod-dl-state { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; color: var(--foreground-color-primary, var(--primary-foreground-color)); }',
     '.imdbmod-dl-state svg { width: 100%; height: 100%; overflow: visible; }',
     '.imdbmod-dl-ringbtn:not([data-status="idle"]):not([data-status="unavailable"]) .imdbmod-dl-state svg { width: 46%; height: 46%; }',
     '.imdbmod-dl-ringbtn[data-status="running"] .imdbmod-dl-state svg path { stroke-width: 44; }',
@@ -1208,91 +1204,88 @@
     '.imdbmod-dl-ringbtn:not([data-status="idle"]):not([data-status="unavailable"]) .imdbmod-ring { display: block; }',
     '.imdbmod-ring circle { fill: none; stroke-width: 2.1; }',
     '.imdbmod-ring-track { stroke: rgba(255,255,255,.2); }',
-    '.imdbmod-ring-fill { stroke: var(--accent-color, #7b5bf5); stroke-linecap: round; transition: stroke-dashoffset .6s ease; }',
-    '.imdbmod-dl-ringbtn[data-status="finished"] .imdbmod-ring-fill { stroke: var(--success-color, #22b365); }',
+    '.imdbmod-ring-fill { stroke: var(--accent-color, var(--primary-accent-color)); stroke-linecap: round; transition: stroke-dashoffset .6s ease; }',
+    '.imdbmod-dl-ringbtn[data-status="finished"] .imdbmod-ring-fill { stroke: var(--action-background-color, var(--secondary-accent-color)); }',
     '.imdbmod-dl-ringbtn[data-status="paused"] .imdbmod-ring-fill { stroke: rgba(255,255,255,.55); }',
     // Panel (dropdown under the top bar, like Stremio's own menus)
     '.imdbmod-dl-panel { position: fixed; top: calc(var(--horizontal-nav-bar-size, 5.5rem) - .5rem); right: 1.5rem; z-index: 99999;',
     '  width: min(27rem, calc(100vw - 3rem)); max-height: calc(100vh - var(--horizontal-nav-bar-size, 5.5rem) - 1.5rem); display: flex; flex-direction: column;',
-    '  border-radius: var(--border-radius, .75rem); background: var(--modal-background-color, #0f0d20); color: var(--foreground-color-primary, #fff);',
-    '  box-shadow: 0 1.25rem 3rem rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.04); overflow: hidden; animation: imdbmod-in .16s ease-out; }',
+    '  border-radius: var(--border-radius); background: var(--modal-background-color); color: var(--foreground-color-primary, var(--primary-foreground-color));',
+    '  box-shadow: var(--outer-glow); overflow: hidden; animation: imdbmod-in .16s ease-out; }',
     '.imdbmod-dl-panel.imdbmod-dl-onplayer { top: 5rem; bottom: auto; max-height: calc(100vh - 13rem); }',
     '@keyframes imdbmod-in { from { opacity: 0; transform: translateY(-.4rem); } to { opacity: 1; transform: none; } }',
-    '.imdbmod-dl-head { display: flex; align-items: center; gap: .25rem; padding: 1rem 1rem .5rem 1.25rem; }',
-    '.imdbmod-dl-heading { flex: 1; font-size: 1.15rem; font-weight: 600; }',
+    '.imdbmod-dl-head { display: flex; align-items: center; gap: .25rem; min-height: 4rem; padding: .5rem .75rem 0 1.5rem; }',
+    '.imdbmod-dl-heading { flex: 1; font-size: 1.2rem; font-weight: 500; }',
     '.imdbmod-dl-ib { display: flex; align-items: center; justify-content: center; flex: none; width: 2.25rem; height: 2.25rem; padding: 0;',
-    '  border: 0; border-radius: 50%; background: transparent; color: var(--foreground-color-secondary, #cac4d0); cursor: pointer; }',
+    '  border: 0; border-radius: 50%; background: transparent; color: var(--foreground-color-secondary, color-mix(in srgb, var(--foreground-color-primary) 60%, transparent)); cursor: pointer; }',
     '.imdbmod-dl-ib svg { width: 1.2rem; height: 1.2rem; }',
-    '.imdbmod-dl-ib:hover, .imdbmod-dl-ib:focus-visible { background: var(--surface-background-color, rgba(255,255,255,.05)); color: var(--foreground-color-primary, #fff); outline: none; }',
-    '.imdbmod-dl-ib.imdbmod-dl-accent { background: var(--accent-color, #7b5bf5); color: #fff; }',
+    '.imdbmod-dl-ib:hover, .imdbmod-dl-ib:focus-visible { background: var(--surface-background-color, var(--overlay-color)); color: var(--foreground-color-primary, var(--primary-foreground-color)); outline: none; }',
+    '.imdbmod-dl-ib.imdbmod-dl-accent { background: var(--accent-color, var(--primary-accent-color)); color: #fff; }',
     '.imdbmod-dl-ib.imdbmod-dl-accent:hover { filter: brightness(1.15); }',
     '.imdbmod-dl-list { list-style: none; margin: 0; padding: .25rem .5rem; overflow-y: auto; flex: 1; }',
-    '.imdbmod-dl-row { display: flex; align-items: center; gap: .85rem; padding: .6rem .75rem; border-radius: calc(var(--border-radius, .75rem) - .15rem); transition: background .2s; }',
-    '.imdbmod-dl-row:hover { background: var(--surface-background-color, rgba(255,255,255,.05)); }',
-    '.imdbmod-dl-row.imdbmod-dl-focus { background: color-mix(in srgb, var(--accent-color, #7b5bf5) 16%, transparent); }',
-    '.imdbmod-dl-poster { width: 2.8rem; height: 4.1rem; flex: none; border-radius: .45rem; object-fit: cover; background: var(--surface-background-color, rgba(255,255,255,.05));',
-    '  display: flex; align-items: center; justify-content: center; color: var(--foreground-color-secondary, #cac4d0); }',
+    '.imdbmod-dl-row { display: flex; align-items: center; gap: .85rem; padding: .6rem .75rem; border-radius: calc(var(--border-radius) - .15rem); transition: background .2s; }',
+    '.imdbmod-dl-row:hover { background: var(--surface-background-color, var(--overlay-color)); }',
+    '.imdbmod-dl-row.imdbmod-dl-focus { background: color-mix(in srgb, var(--accent-color, var(--primary-accent-color)) 16%, transparent); }',
+    '.imdbmod-dl-poster { width: 2.8rem; height: 4.1rem; flex: none; border-radius: .45rem; object-fit: cover; background: var(--surface-background-color, var(--overlay-color));',
+    '  display: flex; align-items: center; justify-content: center; color: var(--foreground-color-secondary, color-mix(in srgb, var(--foreground-color-primary) 60%, transparent)); }',
     '.imdbmod-dl-poster svg { width: 1.3rem; height: 1.3rem; opacity: .6; }',
     '.imdbmod-dl-info { flex: 1; min-width: 0; }',
     '.imdbmod-dl-title { font-size: .95rem; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
-    '.imdbmod-dl-status { margin-top: .2rem; font-size: .78rem; color: var(--foreground-color-secondary, #cac4d0); opacity: .85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
-    '.imdbmod-dl-error .imdbmod-dl-status { color: var(--danger-color, #dc2626); opacity: 1; }',
+    '.imdbmod-dl-status { margin-top: .2rem; font-size: .78rem; color: var(--foreground-color-secondary, color-mix(in srgb, var(--foreground-color-primary) 60%, transparent)); opacity: .85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+    '.imdbmod-dl-error .imdbmod-dl-status { color: var(--danger-color, var(--danger-accent-color)); opacity: 1; }',
     '.imdbmod-dl-bar { height: .22rem; margin-top: .5rem; border-radius: 1rem; background: rgba(255,255,255,.1); overflow: hidden; }',
-    '.imdbmod-dl-bar span { display: block; height: 100%; border-radius: 1rem; background: var(--accent-color, #7b5bf5); transition: width .6s ease; }',
+    '.imdbmod-dl-bar span { display: block; height: 100%; border-radius: 1rem; background: var(--accent-color, var(--primary-accent-color)); transition: width .6s ease; }',
     '.imdbmod-dl-paused .imdbmod-dl-bar span { background: rgba(255,255,255,.4); }',
-    '.imdbmod-dl-error .imdbmod-dl-bar span { background: var(--danger-color, #dc2626); }',
+    '.imdbmod-dl-error .imdbmod-dl-bar span { background: var(--danger-color, var(--danger-accent-color)); }',
     '.imdbmod-dl-actions { display: flex; gap: .15rem; flex: none; }',
     // Finished downloads, like Chrome: Play / Show in Finder / Delete appear when you point at the row.
     '.imdbmod-dl-finished .imdbmod-dl-actions { opacity: 0; transition: opacity .15s; }',
     '.imdbmod-dl-finished:hover .imdbmod-dl-actions, .imdbmod-dl-finished:focus-within .imdbmod-dl-actions, .imdbmod-dl-finished.imdbmod-dl-focus .imdbmod-dl-actions { opacity: 1; }',
     '@media (hover: none) { .imdbmod-dl-finished .imdbmod-dl-actions { opacity: 1; } }',
-    '.imdbmod-dl-empty { padding: 2rem 1.5rem 2.25rem; text-align: center; color: var(--foreground-color-secondary, #cac4d0); }',
+    '.imdbmod-dl-empty { padding: 2rem 1.5rem 2.25rem; text-align: center; color: var(--foreground-color-secondary, color-mix(in srgb, var(--foreground-color-primary) 60%, transparent)); }',
     '.imdbmod-dl-empty > svg { width: 2.5rem; height: 2.5rem; opacity: .5; }',
-    '.imdbmod-dl-empty p { margin: .6rem 0 0; color: var(--foreground-color-primary, #fff); font-weight: 500; }',
-    '.imdbmod-dl-empty p.imdbmod-dl-sub { margin-top: .35rem; font-size: .85rem; font-weight: 400; color: var(--foreground-color-secondary, #cac4d0); line-height: 1.45; }',
+    '.imdbmod-dl-empty p { margin: .6rem 0 0; color: var(--foreground-color-primary, var(--primary-foreground-color)); font-weight: 500; }',
+    '.imdbmod-dl-empty p.imdbmod-dl-sub { margin-top: .35rem; font-size: .85rem; font-weight: 400; color: var(--foreground-color-secondary, color-mix(in srgb, var(--foreground-color-primary) 60%, transparent)); line-height: 1.45; }',
     '.imdbmod-dl-foot { display: flex; align-items: center; gap: .75rem; margin-top: .25rem; padding: .8rem 1.25rem .2rem; border-top: 1px solid rgba(255,255,255,.06); font-size: .8rem; }',
-    '.imdbmod-dl-path { flex: 1; min-width: 0; display: flex; align-items: center; gap: .45rem; color: var(--foreground-color-secondary, #cac4d0); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+    '.imdbmod-dl-path { flex: 1; min-width: 0; display: flex; align-items: center; gap: .45rem; color: var(--foreground-color-secondary, color-mix(in srgb, var(--foreground-color-primary) 60%, transparent)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
     '.imdbmod-dl-path svg { width: 1rem; height: 1rem; flex: none; opacity: .7; }',
-    '.imdbmod-dl-link { flex: none; padding: .35rem .8rem; border: 0; border-radius: 2rem; background: var(--surface-background-color, rgba(255,255,255,.05));',
-    '  color: var(--foreground-color-primary, #fff); font: inherit; font-weight: 600; cursor: pointer; }',
+    '.imdbmod-dl-link { flex: none; padding: .35rem .8rem; border: 0; border-radius: 2rem; background: var(--surface-background-color, var(--overlay-color));',
+    '  color: var(--foreground-color-primary, var(--primary-foreground-color)); font: inherit; font-weight: 600; cursor: pointer; }',
     '.imdbmod-dl-link:hover, .imdbmod-dl-link:focus-visible { background: rgba(255,255,255,.12); outline: none; }',
     '.imdbmod-dl-confirm { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; margin-top: .55rem; font-size: .8rem; }',
-    '.imdbmod-dl-confirm span { flex: 1 1 100%; color: var(--foreground-color-primary, #fff); }',
+    '.imdbmod-dl-confirm span { flex: 1 1 100%; color: var(--foreground-color-primary, var(--primary-foreground-color)); }',
     '.imdbmod-dl-confirm .imdbmod-dl-link { padding: .3rem .8rem; font-size: .78rem; }',
-    '.imdbmod-dl-link.imdbmod-dl-danger { background: var(--danger-color, #dc2626); color: #fff; }',
-    '.imdbmod-dl-warn { flex-wrap: wrap; gap: .55rem; line-height: 1.45; color: var(--foreground-color-primary, #fff); }',
+    '.imdbmod-dl-link.imdbmod-dl-danger { background: var(--danger-color, var(--danger-accent-color)); color: #fff; }',
+    '.imdbmod-dl-warn { flex-wrap: wrap; gap: .55rem; line-height: 1.45; color: var(--foreground-color-primary, var(--primary-foreground-color)); }',
     '.imdbmod-dl-warn > span:first-child { flex: 1 1 100%; }',
     '.imdbmod-dl-confirm-buttons { display: flex; gap: .4rem; }',
-    '.imdbmod-dl-link.imdbmod-dl-muted { background: transparent; color: var(--foreground-color-secondary, #cac4d0); }',
-    '.imdbmod-dl-note { padding: .35rem 1.25rem 1rem; font-size: .75rem; color: var(--foreground-color-secondary, #cac4d0); opacity: .7; }',
+    '.imdbmod-dl-link.imdbmod-dl-muted { background: transparent; color: var(--foreground-color-secondary, color-mix(in srgb, var(--foreground-color-primary) 60%, transparent)); }',
+    '.imdbmod-dl-note { padding: .35rem 1.25rem 1rem; font-size: .75rem; color: var(--foreground-color-secondary, color-mix(in srgb, var(--foreground-color-primary) 60%, transparent)); opacity: .7; }',
     // Season download: button in the season bar, dialog, rows in the panel
-    '.imdbmod-dl-seasonbtn { flex: none; display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--foreground-color-primary, #fff); }',
+    '.imdbmod-dl-seasonbtn { flex: none; display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--foreground-color-primary, var(--primary-foreground-color)); }',
     '.imdbmod-dl-seasonbtn svg { width: 1.35rem; height: 1.35rem; }',
     '.imdbmod-dl-seasonbtn:hover { filter: brightness(1.25); }',
-    '.imdbmod-season { position: fixed; inset: 0; z-index: 99999; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.55); animation: imdbmod-in .16s ease-out; }',
-    '.imdbmod-season-box { width: min(30rem, calc(100vw - 3rem)); max-height: calc(100vh - 4rem); display: flex; flex-direction: column; padding: 1.5rem;',
-    '  border-radius: var(--border-radius, .75rem); background: var(--modal-background-color, #0f0d20); color: var(--foreground-color-primary, #fff); box-shadow: 0 1.25rem 3rem rgba(0,0,0,.55); }',
-    '.imdbmod-season h2 { margin: 0 0 .6rem; font-size: 1.2rem; font-weight: 600; }',
-    '.imdbmod-season-text { display: flex; align-items: center; gap: .6rem; margin: 0; font-size: .9rem; line-height: 1.5; color: var(--foreground-color-secondary, #cac4d0); }',
-    '.imdbmod-season-spin { flex: none; width: 1rem; height: 1rem; border-radius: 50%; border: 2px solid rgba(255,255,255,.2); border-top-color: var(--accent-color, #7b5bf5); animation: imdbmod-spin .8s linear infinite; }',
+    '.imdbmod-season .imdbmod-modal-box { width: 36rem; }',
+    '.imdbmod-season-text { display: flex; align-items: center; gap: .75rem; }',
+    '.imdbmod-season-spin { flex: none; width: 1.25rem; height: 1.25rem; border-radius: 50%; border: 2px solid var(--surface-background-color, var(--overlay-color)); border-top-color: var(--accent-color, var(--primary-accent-color)); animation: imdbmod-spin .8s linear infinite; }',
     '@keyframes imdbmod-spin { to { transform: rotate(360deg); } }',
-    '.imdbmod-season-list { list-style: none; margin: .9rem 0 0; padding: 0; overflow-y: auto; flex: 1; border-top: 1px solid rgba(255,255,255,.06); }',
-    '.imdbmod-season-list li { display: flex; align-items: center; gap: .75rem; padding: .45rem 0; border-bottom: 1px solid rgba(255,255,255,.06); font-size: .85rem; }',
-    '.imdbmod-season-ep { flex: none; width: 2.4rem; font-weight: 600; color: var(--foreground-color-secondary, #cac4d0); }',
-    '.imdbmod-season-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
-    '.imdbmod-season-meta { flex: none; color: var(--foreground-color-secondary, #cac4d0); }',
-    '.imdbmod-season-note { margin: .7rem 0 0; font-size: .8rem; color: var(--foreground-color-secondary, #cac4d0); }',
-    '.imdbmod-season-buttons { display: flex; justify-content: flex-end; gap: .5rem; margin-top: 1.25rem; }',
-    '.imdbmod-season-buttons .imdbmod-dl-link { padding: .55rem 1.1rem; font-size: .9rem; }',
-    '.imdbmod-season-go { background: var(--accent-color, #7b5bf5) !important; color: #fff; }',
-    '.imdbmod-dl-queued { padding: .35rem .75rem .35rem 4.4rem; opacity: .75; }',
+    '.imdbmod-season-summary { margin: 0 0 1rem !important; }',
+    '.imdbmod-season-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--surface-background-color, rgba(255,255,255,.05)); }',
+    '.imdbmod-season-list li { display: flex; align-items: center; gap: 1rem; height: 3rem; padding: 0 .25rem; border-bottom: 1px solid var(--surface-background-color, rgba(255,255,255,.05)); }',
+    '.imdbmod-season-ep { flex: none; width: 1.75rem; font-variant-numeric: tabular-nums; color: var(--foreground-color-secondary, rgba(255,255,255,.6)); }',
+    '.imdbmod-season-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }',
+    '.imdbmod-season-q { flex: none; padding: .15rem .5rem; border-radius: .35rem; background-color: var(--surface-background-color, rgba(255,255,255,.05)); font-size: .8rem; font-weight: 600; }',
+    '.imdbmod-season-size { flex: none; width: 4.5rem; text-align: right; font-size: .9rem; font-variant-numeric: tabular-nums; color: var(--foreground-color-secondary, rgba(255,255,255,.6)); }',
+    '.imdbmod-season-note { margin: 1rem 0 0 !important; font-size: .9rem; line-height: 1.5; }',
+    '.imdbmod-dl-queued { padding: .3rem .75rem .3rem 4.4rem; opacity: .75; }',
+    '.imdbmod-dl-queued + .imdbmod-dl-row:not(.imdbmod-dl-queued):not(.imdbmod-dl-seasonrow), .imdbmod-dl-seasonrow + .imdbmod-dl-row:not(.imdbmod-dl-queued) { margin-top: .5rem; border-top: 1px solid var(--surface-background-color, rgba(255,255,255,.05)); border-radius: 0; }',
     '.imdbmod-dl-queued .imdbmod-dl-title { font-size: .85rem; }',
     '.imdbmod-dl-queued .imdbmod-dl-actions { opacity: 0; transition: opacity .15s; }',
     '.imdbmod-dl-queued:hover .imdbmod-dl-actions, .imdbmod-dl-queued:focus-within .imdbmod-dl-actions { opacity: 1; }',
     // Toast
     '.imdbmod-toast { position: fixed; left: 50%; bottom: 2rem; z-index: 100000; transform: translateX(-50%); max-width: 90vw;',
-    '  padding: .8rem 1.25rem; border-radius: var(--border-radius, .75rem); background: var(--modal-background-color, #0f0d20);',
-    '  color: var(--foreground-color-primary, #fff); box-shadow: 0 .75rem 2rem rgba(0,0,0,.5); font-size: .95rem; transition: opacity .4s; animation: imdbmod-in .16s ease-out; }',
+    '  padding: .8rem 1.25rem; border-radius: var(--border-radius); background: var(--modal-background-color);',
+    '  color: var(--foreground-color-primary, var(--primary-foreground-color)); box-shadow: 0 .75rem 2rem rgba(0,0,0,.5); font-size: .95rem; transition: opacity .4s; animation: imdbmod-in .16s ease-out; }',
     '.imdbmod-toast-out { opacity: 0; }'
   ].join('\n');
   document.documentElement.appendChild(style);

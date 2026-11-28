@@ -64,15 +64,25 @@
     '.imdbmod-sort:hover, .imdbmod-sort:focus { background: rgba(255,255,255,.12); outline: none; }',
     '.imdbmod-sort.on { background: #f5c518; color: #000; }',
     '.imdbmod-watched svg { width: 1.2rem; height: 1.2rem; flex: none; }',
-    '.imdbmod-watched.on { background: var(--accent-color, #7b5bf5); color: #fff; }',
-    '.imdbmod-libbar { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.5rem; margin-left: 1.5rem; }',
+    '.imdbmod-watched.on { background: var(--accent-color, var(--primary-accent-color)); color: #fff; }',
+    '.imdbmod-libbar { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.5rem; margin-left: 1.5rem; overflow: visible; }',
     '.imdbmod-libbar .imdbmod-sort { margin-left: 0; }',
-    '.imdbmod-select { height: 3rem; padding: 0 2.5rem 0 1.25rem; border: 0; border-radius: 3rem; cursor: pointer; font: inherit; font-weight: 500;',
-    '  color: rgba(255,255,255,.9); background: rgba(255,255,255,.05) url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 512 512%27%3E%3Cpath fill=%27%23fff%27 d=%27m91.7 213.8 145.4 169.6a25 25 0 0 0 37.8 0l145.4-169.6A25 25 0 0 0 401.4 172H110.6a25 25 0 0 0-18.9 41.8%27/%3E%3C/svg%3E") no-repeat right 1.1rem center / .8rem;',
-    '  -webkit-appearance: none; appearance: none; outline: none; }',
-    '.imdbmod-select:hover, .imdbmod-select:focus-visible { background-color: rgba(255,255,255,.12); }',
-    '.imdbmod-select.on { background-color: var(--accent-color, #7b5bf5); color: #fff; }',
-    '.imdbmod-select option { background: #1e1d33; color: #fff; }'
+    // Open dropdown list: Stremio's Dropdown and Option styles.
+    '.imdbmod-menu { position: relative; flex: 0 1 auto; min-width: 11rem; height: 3rem; border-radius: 2.75rem; overflow: visible !important;',
+    '  background-color: var(--surface-background-color, var(--overlay-color)); color: var(--foreground-color-primary, var(--primary-foreground-color)); }',
+    '.imdbmod-menu-button { display: flex; align-items: center; justify-content: space-between; gap: .5rem; height: 3rem; padding: .75rem 1.5rem; border-radius: 2.75rem; cursor: pointer; outline: none; }',
+    '.imdbmod-menu-button:hover, .imdbmod-menu.imdbmod-open .imdbmod-menu-button { background-color: var(--surface-background-color, var(--overlay-color)); }',
+    '.imdbmod-menu-button:focus-visible { outline: var(--focus-outline-size, 2px) solid var(--foreground-color-primary, var(--primary-foreground-color)); }',
+    '.imdbmod-menu-text { flex: 0 1 auto; font-size: 1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
+    '.imdbmod-menu-button svg { flex: none; width: 1rem; height: 1rem; opacity: .6; transition: transform .1s; }',
+    '.imdbmod-menu.imdbmod-open .imdbmod-menu-button svg { transform: rotate(180deg); }',
+    '.imdbmod-menu-list { display: none; position: absolute; top: 100%; left: 0; z-index: 10; width: 100%; min-width: 11rem; max-height: 21rem; overflow: auto;',
+    '  background: var(--modal-background-color); box-shadow: var(--outer-glow); border-radius: var(--border-radius); }',
+    '.imdbmod-menu.imdbmod-open .imdbmod-menu-list { display: block; }',
+    '.imdbmod-menu-option { display: flex; align-items: center; height: 3rem; padding: 1rem; color: var(--foreground-color-primary, var(--primary-foreground-color)); cursor: pointer; outline: none; white-space: nowrap; }',
+    '.imdbmod-menu-option span { flex: 1; }',
+    '.imdbmod-menu-option i { flex: none; width: .5rem; height: .5rem; margin-left: 1rem; border-radius: 100%; background-color: var(--action-background-color, var(--secondary-accent-color)); }',
+    '.imdbmod-menu-option:hover, .imdbmod-menu-option:focus-visible { background-color: rgba(255,255,255,.15); }'
   ].join('\n');
   document.documentElement.appendChild(style);
 
@@ -100,9 +110,41 @@
     if (libFilter.min && !(parseFloat(ratings[id]) >= libFilter.min)) return false;
     return true;
   }
-  function option(value, label, selected) {
-    return '<option value="' + value + '"' + (String(selected) === String(value) ? ' selected' : '') + '>' + label + '</option>';
+  // Dropdowns built like Stremio's own (MultiselectMenu pill, Dropdown list, Option rows),
+  // with the sizes measured from Stremio's dropdowns in Discover.
+  var CARET = '<svg viewBox="0 0 512 512" aria-hidden="true"><path fill="currentColor" d="m91.7 213.8 145.4 169.6a25 25 0 0 0 37.8 0l145.4-169.6A25 25 0 0 0 401.4 172H110.6a25 25 0 0 0-18.9 41.8"/></svg>';
+  function makeMenu(key, label) {
+    var menu = document.createElement('div');
+    menu.className = 'imdbmod-menu';
+    menu.setAttribute('data-lib', key);
+    menu.innerHTML = '<div class="imdbmod-menu-button" tabindex="0" role="button" aria-haspopup="listbox" aria-expanded="false" aria-label="' + label + '">' +
+      '<div class="imdbmod-menu-text"></div>' + CARET + '</div><div class="imdbmod-menu-list" role="listbox"></div>';
+    return menu;
   }
+  function fillMenu(menu, options, value) {
+    var sig = JSON.stringify(options) + '#' + value;
+    if (menu.getAttribute('data-sig') === sig) return;
+    menu.setAttribute('data-sig', sig);
+    var current = options.filter(function (o) { return String(o[0]) === String(value); })[0] || options[0];
+    menu.querySelector('.imdbmod-menu-text').textContent = current[1];
+    menu.querySelector('.imdbmod-menu-list').innerHTML = options.map(function (o) {
+      var on = String(o[0]) === String(current[0]);
+      return '<div class="imdbmod-menu-option" role="option" tabindex="0" aria-selected="' + on + '" data-value="' + String(o[0]).replace(/"/g, '&quot;') + '">' +
+        '<span>' + String(o[1]).replace(/</g, '&lt;') + '</span>' + (on ? '<i></i>' : '') + '</div>';
+    }).join('');
+  }
+  function closeMenus(except) {
+    document.querySelectorAll('.imdbmod-menu.imdbmod-open').forEach(function (m) {
+      if (m === except) return;
+      m.classList.remove('imdbmod-open');
+      m.querySelector('.imdbmod-menu-button').setAttribute('aria-expanded', 'false');
+    });
+  }
+  document.addEventListener('mousedown', function (e) { if (!e.target.closest('.imdbmod-menu')) closeMenus(); }, true);
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && document.querySelector('.imdbmod-menu.imdbmod-open')) { e.stopPropagation(); closeMenus(); }
+  }, true);
+
   function addLibraryBar() {
     var box = document.querySelector('[class*="library-content"] > [class*="selectable-inputs-container"]');
     if (!box) return;
@@ -110,19 +152,43 @@
     if (!bar) {
       bar = document.createElement('div');
       bar.className = 'imdbmod-libbar';
-      bar.innerHTML = '<select class="imdbmod-select" data-lib="genre" aria-label="Genre"></select>' +
-        '<select class="imdbmod-select" data-lib="years" aria-label="Year">' + YEARS.map(function (y) { return option(y[0], y[1], libFilter.years); }).join('') + '</select>' +
-        '<select class="imdbmod-select" data-lib="min" aria-label="IMDb rating">' + RATINGS.map(function (r) { return option(r[0], r[1], libFilter.min); }).join('') + '</select>' +
-        '<div class="imdbmod-sort" tabindex="0" role="button" data-lib="sort" title="Sort by IMDb rating (highest first)"></div>';
-      bar.addEventListener('change', function (e) {
-        var key = e.target.getAttribute('data-lib');
-        libFilter[key] = key === 'min' ? +e.target.value : e.target.value;
-        saveLibFilter();
-        apply();
+      bar.appendChild(makeMenu('genre', 'Genre'));
+      bar.appendChild(makeMenu('years', 'Year'));
+      bar.appendChild(makeMenu('min', 'IMDb rating'));
+      var sortButton = document.createElement('div');
+      sortButton.className = 'imdbmod-sort';
+      sortButton.tabIndex = 0;
+      sortButton.setAttribute('role', 'button');
+      sortButton.setAttribute('data-lib', 'sort');
+      sortButton.title = 'Sort by IMDb rating (highest first)';
+      bar.appendChild(sortButton);
+      bar.addEventListener('click', function (e) {
+        if (e.target.closest('[data-lib="sort"]')) { libFilter.sort = !libFilter.sort; saveLibFilter(); return apply(); }
+        var menu = e.target.closest('.imdbmod-menu');
+        if (!menu) return;
+        var opt = e.target.closest('.imdbmod-menu-option');
+        if (opt) {
+          var key = menu.getAttribute('data-lib');
+          var v = opt.getAttribute('data-value');
+          libFilter[key] = key === 'min' ? +v : v;
+          saveLibFilter();
+          closeMenus();
+          return apply();
+        }
+        if (e.target.closest('.imdbmod-menu-button')) {
+          var open = !menu.classList.contains('imdbmod-open');
+          closeMenus(menu);
+          menu.classList.toggle('imdbmod-open', open);
+          menu.querySelector('.imdbmod-menu-button').setAttribute('aria-expanded', String(open));
+          var sel = open && menu.querySelector('[aria-selected="true"]');
+          if (sel) sel.focus();
+        }
       });
-      var sortButton = bar.querySelector('[data-lib="sort"]');
-      sortButton.addEventListener('click', function () { libFilter.sort = !libFilter.sort; saveLibFilter(); apply(); });
-      sortButton.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); sortButton.click(); } });
+      bar.addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        var target = e.target.closest('.imdbmod-menu-button, .imdbmod-menu-option, [data-lib="sort"]');
+        if (target) { e.preventDefault(); target.click(); }
+      });
       box.appendChild(bar);
     }
     // Genres of the titles loaded so far (plus the chosen one).
@@ -132,18 +198,13 @@
       if (i) i[0].forEach(function (g) { genres[g] = true; });
     });
     if (libFilter.genre) genres[libFilter.genre] = true;
-    var list = Object.keys(genres).sort();
-    var select = bar.querySelector('[data-lib="genre"]');
-    var sig = list.join('|') + '#' + libFilter.genre;
-    if (select.getAttribute('data-sig') !== sig) {
-      select.setAttribute('data-sig', sig);
-      select.innerHTML = option('', 'All genres', libFilter.genre) + list.map(function (g) { return option(g, g, libFilter.genre); }).join('');
-    }
+    fillMenu(bar.querySelector('[data-lib="genre"]'), [['', 'All genres']].concat(Object.keys(genres).sort().map(function (g) { return [g, g]; })), libFilter.genre);
+    fillMenu(bar.querySelector('[data-lib="years"]'), YEARS, libFilter.years);
+    fillMenu(bar.querySelector('[data-lib="min"]'), RATINGS, libFilter.min);
     var sortButton = bar.querySelector('[data-lib="sort"]');
-    var label = libFilter.sort ? '★ Sorted by IMDb' : '★ Sort by IMDb';
-    if (sortButton.textContent !== label) sortButton.textContent = label;
+    var label = '<span aria-hidden="true">★</span><span class="imdbmod-label">' + (libFilter.sort ? 'Sorted by IMDb' : 'Sort by IMDb') + '</span>';
+    if (sortButton.innerHTML !== label) sortButton.innerHTML = label;
     sortButton.classList.toggle('on', libFilter.sort);
-    bar.querySelectorAll('select').forEach(function (sel) { sel.classList.toggle('on', !!sel.value && sel.value !== '0'); });
   }
 
   // Library titles not seen in a catalog yet: look up genre, year and rating on
@@ -306,46 +367,19 @@
     if (localStorage.getItem(NOTICE_KEY) || isSignedIn() || /form=login/.test(location.hash)) return;
     localStorage.setItem(NOTICE_KEY, '1');
 
-    var overlay = document.createElement('div');
-    overlay.className = 'imdbmod-overlay';
-    overlay.innerHTML =
-      '<div class="imdbmod-dialog" role="dialog" aria-modal="true" aria-labelledby="imdbmod-title">' +
-      '<div class="imdbmod-dialog-badge">Stremio Plus</div>' +
-      '<h2 id="imdbmod-title">Please sign in to Stremio</h2>' +
-      '<p>Stremio Plus opens Stremio from a separate local address, so your existing Stremio login ' +
-      "couldn't be carried over.</p>" +
-      '<p>Sign in once to get your library, addons and watch progress back. You only need to do this one time.</p>' +
-      '<div class="imdbmod-dialog-actions">' +
-      '<button type="button" class="imdbmod-later">Not now</button>' +
-      '<button type="button" class="imdbmod-login">Sign in</button>' +
-      '</div></div>';
-    function close() { overlay.remove(); }
-    overlay.querySelector('.imdbmod-later').addEventListener('click', close);
-    overlay.querySelector('.imdbmod-login').addEventListener('click', function () {
-      close();
-      location.hash = '#/intro?form=login';
-    });
-    document.body.appendChild(overlay);
-    overlay.querySelector('.imdbmod-login').focus();
+    var box = window.imdbmodDialog('imdbmod-login-dialog',
+      '<div class="imdbmod-modal-title">Sign in to Stremio</div><div class="imdbmod-modal-body">' +
+      '<p class="imdbmod-muted">Stremio Plus opens Stremio from a separate local address, so your existing Stremio login couldn\'t be carried over.</p>' +
+      '<p class="imdbmod-muted">Sign in once to get your library, addons and watch progress back. You only need to do this one time.</p></div>' +
+      '<div class="imdbmod-modal-buttons"><button type="button" class="imdbmod-action imdbmod-action-secondary" data-close>Not now</button>' +
+      '<button type="button" class="imdbmod-action" data-login>Sign in</button></div>',
+      function (e) {
+        if (!e.target.closest('[data-login]')) return;
+        box.close();
+        location.hash = '#/intro?form=login';
+      });
+    box.querySelector('[data-login]').focus();
   }
-
-  style.textContent += [
-    '',
-    '.imdbmod-overlay { position: fixed; inset: 0; z-index: 100000; display: flex; align-items: center;',
-    '  justify-content: center; background: rgba(0,0,0,.6); }',
-    '.imdbmod-dialog { width: min(28rem, 90vw); padding: 2rem; border-radius: 1.25rem; background: #1e1d33;',
-    '  color: #fff; box-shadow: 0 1rem 3rem rgba(0,0,0,.6); font-size: 1rem; line-height: 1.5; }',
-    '.imdbmod-dialog h2 { margin: 1rem 0 .75rem; font-size: 1.4rem; }',
-    '.imdbmod-dialog p { margin: 0 0 .75rem; color: rgba(255,255,255,.75); }',
-    '.imdbmod-dialog-badge { display: inline-block; padding: .2rem .5rem; border-radius: .35rem;',
-    '  background: #f5c518; color: #000; font-weight: 900; }',
-    '.imdbmod-dialog-actions { display: flex; justify-content: flex-end; gap: .75rem; margin-top: 1.5rem; }',
-    '.imdbmod-dialog button { height: 2.75rem; padding: 0 1.5rem; border: 0; border-radius: 2.75rem;',
-    '  font: inherit; font-weight: 600; cursor: pointer; }',
-    '.imdbmod-later { background: rgba(255,255,255,.1); color: #fff; }',
-    '.imdbmod-login { background: #7b5bf5; color: #fff; }',
-    '.imdbmod-dialog button:hover, .imdbmod-dialog button:focus { filter: brightness(1.15); outline: none; }'
-  ].join('\n');
 
   function start() {
     new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });
