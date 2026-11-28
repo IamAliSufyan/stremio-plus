@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 NAME="Stremio IMDb"
-VERSION="1.2.2"
+VERSION="1.3.0"
 BUNDLE_ID="io.github.iamalisufyan.stremio-imdb-ratings"
 
 # Find Stremio's icon file (its name differs between Stremio versions).

@@ -21,6 +21,8 @@
 
   var items = [];
   var downloadsDir = '';
+  var folderChosen = true;                          // false until the user picks a download folder
+  var folderNote = false;                           // "unfinished downloads will move" note showing
   var loadError = '';
   var panel = null;
   var focusId = null;
@@ -63,6 +65,7 @@
     return api('list', null, 'GET').then(function (body) {
       items = (body.items || []).filter(function (d) { return d && d.id; });
       downloadsDir = body.dir || '';
+      folderChosen = !!body.chosen;
       loadError = '';
       update();
     }, function (err) {
@@ -85,6 +88,12 @@
       saveMeta();
       return openPanel(existing.id);
     }
+    if (!folderChosen) {
+      return chooseFolder().then(function (r) {
+        if (r && !r.cancelled) startDownload(url, info);
+        else if (r) toast('Download not started: choose a folder to save it in.');
+      });
+    }
     api('add', { url: url }).then(function (d) {
       meta[d.id] = { title: (info && info.title) || '', poster: (info && info.poster) || '' };
       saveMeta();
@@ -92,7 +101,31 @@
       update();
       toast('Downloading ' + (meta[d.id].title || 'video'));
       refresh();
-    }, function (err) { toast("Couldn't start the download. " + err.message); });
+    }, function (err) {
+      if (/folder/.test(err.message)) { folderChosen = false; return startDownload(url, info); }
+      toast("Couldn't start the download. " + err.message);
+    });
+  }
+
+  function unfinished() {
+    return items.filter(function (d) { return d.status === 'running' || d.status === 'paused'; });
+  }
+
+  // Opens the macOS folder picker. Resolves { cancelled } or { dir, moved }; null on error.
+  function chooseFolder() {
+    toast(folderChosen ? 'Choose a new folder in the window that just opened.'
+      : 'Choose where to save your downloads in the window that just opened.');
+    return api('change-folder').then(function (r) {
+      if (!r.cancelled) {
+        var where = String(r.dir).replace(/^\/Users\/[^/]+/, '~');
+        var moved = r.moved ? ' ' + (r.moved === 1 ? '1 unfinished download was' : r.moved + ' unfinished downloads were') +
+          ' moved there and will finish there.' : '';
+        toast((folderChosen ? 'Downloads are now saved in ' : 'Downloads will be saved in ') + where + '.' + moved);
+        folderChosen = true;
+      }
+      refresh();
+      return r;
+    }, function (err) { toast(err.message); refresh(); return null; });
   }
 
   // ---- Stremio's own "Download video" menu item → our downloader ------------
@@ -129,6 +162,30 @@
     if (px > 0) button.style.setProperty('--imdbmod-icon', px.toFixed(2) + 'px');
   }
 
+  var RING_GLYPH = '<span class="imdbmod-dl-glyph">' +
+    '<svg class="imdbmod-ring" viewBox="0 0 36 36" aria-hidden="true"><circle class="imdbmod-ring-track" cx="18" cy="18" r="' + RING_R + '"/>' +
+    '<circle class="imdbmod-ring-fill" cx="18" cy="18" r="' + RING_R + '" stroke-dasharray="' + RING_C + '" stroke-dashoffset="' + RING_C + '"/></svg>' +
+    '<span class="imdbmod-dl-state"></span></span>';
+
+  // Shows a download's state on a ring button; returns [status, progress].
+  function setRingState(button, url) {
+    var d = itemFor(url);
+    var status = d ? d.status : (url ? 'idle' : 'unavailable');
+    var progress = d ? (d.status === 'finished' ? 100 : Math.max(0, Math.min(100, Number(d.progress) || 0))) : 0;
+    if (button.getAttribute('data-status') !== status) {
+      button.setAttribute('data-status', status);
+      button.querySelector('.imdbmod-dl-state').innerHTML = status === 'finished' ? ICON.done : status === 'paused' ? ICON.pause
+        : status === 'running' ? ICON.arrow : ICON.download;
+    }
+    button.querySelector('.imdbmod-ring-fill').setAttribute('stroke-dashoffset', String(RING_C * (1 - progress / 100)));
+    button.title = status === 'unavailable' ? "This stream can't be downloaded"
+      : status === 'idle' ? 'Download this video'
+      : status === 'finished' ? 'Downloaded. Click to see it in Downloads'
+      : status === 'paused' ? 'Download paused (' + progress.toFixed(0) + '%). Click to see it in Downloads'
+      : 'Downloading ' + progress.toFixed(0) + '%. Click to see it in Downloads';
+    return d;
+  }
+
   function addPlayerButton() {
     var bar = document.querySelector('[class*="control-bar-buttons-container"]');
     if (!bar) return;
@@ -136,13 +193,10 @@
     if (!button) {
       var sample = bar.querySelector('[class*="control-bar-button"]:not(.imdbmod-dl-player)');
       button = document.createElement('div');
-      button.className = (sample ? sample.className.split(' ')[0] + ' ' : '') + 'imdbmod-dl-player';
+      button.className = (sample ? sample.className.split(' ')[0] + ' ' : '') + 'imdbmod-dl-player imdbmod-dl-ringbtn';
       button.tabIndex = 0;
       button.setAttribute('role', 'button');
-      button.innerHTML = '<span class="imdbmod-dl-glyph">' +
-        '<svg class="imdbmod-ring" viewBox="0 0 36 36" aria-hidden="true"><circle class="imdbmod-ring-track" cx="18" cy="18" r="' + RING_R + '"/>' +
-        '<circle class="imdbmod-ring-fill" cx="18" cy="18" r="' + RING_R + '" stroke-dasharray="' + RING_C + '" stroke-dashoffset="' + RING_C + '"/></svg>' +
-        '<span class="imdbmod-dl-state"></span></span>';
+      button.innerHTML = RING_GLYPH;
       matchIconSize(button, sample);
       button.addEventListener('click', onPlayerButton);
       button.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPlayerButton(e); } });
@@ -162,20 +216,105 @@
   function updatePlayerButton(button) {
     button = button || document.querySelector('.imdbmod-dl-player');
     if (!button) return;
-    var d = current && itemFor(current.url);
-    var status = d ? d.status : (current && current.url ? 'idle' : 'unavailable');
-    var progress = d ? (d.status === 'finished' ? 100 : Math.max(0, Math.min(100, Number(d.progress) || 0))) : 0;
-    if (button.getAttribute('data-status') !== status) {
-      button.setAttribute('data-status', status);
-      button.querySelector('.imdbmod-dl-state').innerHTML = status === 'finished' ? ICON.done : status === 'paused' ? ICON.pause
-        : status === 'running' ? ICON.arrow : ICON.download;
+    setRingState(button, current && current.url);
+  }
+
+  // ---- Source list on a movie / episode page ----------------------------------
+
+  var sources = { title: '', poster: null, links: {} };   // row link -> download link (from worker-hook.js)
+  new BroadcastChannel('imdb-mod-streams').onmessage = function (event) { sources = event.data || sources; schedule(); };
+
+  function isDetail() { return /^#\/detail\//.test(location.hash); }
+
+  function sourceRows() {
+    return Array.prototype.filter.call(document.querySelectorAll('a[class*="stream-"]'), function (a) {
+      return a.querySelector(':scope > [class*="play-"]');
+    });
+  }
+
+  function addSourceButtons() {
+    sourceRows().forEach(function (row) {
+      tidyDescription(row);
+      var url = sources.links[row.getAttribute('href')] || null;
+      var button = row.querySelector(':scope > .imdbmod-dl-source');
+      if (!url) { if (button) button.remove(); return; }
+      if (!button) {
+        var play = row.querySelector(':scope > [class*="play-"]');
+        button = document.createElement('div');
+        button.className = play.className.split(' ')[0] + ' imdbmod-dl-source imdbmod-dl-ringbtn';
+        button.setAttribute('role', 'button');
+        button.tabIndex = 0;
+        button.innerHTML = RING_GLYPH;
+        matchIconSize(button, play);
+        button.addEventListener('click', onSourceButton);
+        button.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') onSourceButton(e); });
+        row.insertBefore(button, play);
+      }
+      button.setAttribute('data-url', url);
+      setRingState(button, url);
+    });
+  }
+
+  function onSourceButton(event) {
+    // Don't let the row open the player.
+    event.preventDefault();
+    event.stopPropagation();
+    var url = event.currentTarget.getAttribute('data-url');
+    var d = itemFor(url);
+    if (d) return openPanel(d.id);
+    startDownload(url, { title: sources.title, poster: sources.poster });
+  }
+
+  function updateSourceButtons() {
+    document.querySelectorAll('.imdbmod-dl-source').forEach(function (b) { setRingState(b, b.getAttribute('data-url')); });
+  }
+
+  // Addons write seeders / size / source with emoji (👤 2944 💾 19.81 GB ⚙️ EXT).
+  // Show them as clean icons with spacing instead.
+  function lucide(body) {
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + body + '</svg>';
+  }
+  var USER = lucide('<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>');
+  var DRIVE = lucide('<path d="M22 12H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><path d="M6 16h.01M10 16h.01"/>');
+  var SERVER = lucide('<rect width="20" height="8" x="2" y="2" rx="2"/><rect width="20" height="8" x="2" y="14" rx="2"/><path d="M6 6h.01M6 18h.01"/>');
+  var GLOBE = lucide('<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>');
+  var SPEAKER = lucide('<path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/>');
+  var SOURCE_ICONS = { '👤': [USER, 'Seeders'], '👥': [USER, 'Seeders'], '💾': [DRIVE, 'Size'], '📦': [DRIVE, 'Size'],
+    '⚙': [SERVER, 'Source'], '🌐': [GLOBE, 'Language'], '🌍': [GLOBE, 'Language'], '🔊': [SPEAKER, 'Audio'] };
+  var SOURCE_RE = /(👤|👥|💾|📦|⚙\uFE0F?|🌐|🌍|🔊)/;
+
+  function tidyLine(line) {
+    var parts = line.split(SOURCE_RE);
+    if (parts.length < 2) return '<div class="imdbmod-sr-line">' + esc(line) + '</div>';
+    var html = parts[0].trim() ? '<span class="imdbmod-sr-chip">' + esc(parts[0].trim()) + '</span>' : '';
+    for (var i = 1; i < parts.length; i += 2) {
+      var icon = SOURCE_ICONS[parts[i].replace('\uFE0F', '')];
+      var text = (parts[i + 1] || '').trim();
+      if (text) html += '<span class="imdbmod-sr-chip" title="' + icon[1] + '">' + icon[0] + esc(text) + '</span>';
     }
-    button.querySelector('.imdbmod-ring-fill').setAttribute('stroke-dashoffset', String(RING_C * (1 - progress / 100)));
-    button.title = status === 'unavailable' ? "This stream can't be downloaded"
-      : status === 'idle' ? 'Download this video'
-      : status === 'finished' ? 'Downloaded. Click to see it in Downloads'
-      : status === 'paused' ? 'Download paused (' + progress.toFixed(0) + '%). Click to see it in Downloads'
-      : 'Downloading ' + progress.toFixed(0) + '%. Click to see it in Downloads';
+    return '<div class="imdbmod-sr-chips">' + html + '</div>';
+  }
+
+  function tidyDescription(row) {
+    var desc = row.querySelector('[class*="description-"]:not(.imdbmod-sr-desc)');
+    if (!desc) return;
+    var text = desc.textContent || '';
+    var mine = desc.nextElementSibling && desc.nextElementSibling.classList.contains('imdbmod-sr-desc') ? desc.nextElementSibling : null;
+    if (!SOURCE_RE.test(text)) {           // nothing to tidy: show Stremio's own text
+      if (mine) mine.remove();
+      desc.removeAttribute('data-imdbmod-hidden');
+      return;
+    }
+    if (mine && mine.getAttribute('data-src') === text) return;
+    if (!mine) {
+      mine = document.createElement('div');
+      mine.className = 'imdbmod-sr-desc';
+      desc.parentNode.insertBefore(mine, desc.nextSibling);
+    }
+    mine.setAttribute('data-src', text);
+    mine.title = text;
+    mine.innerHTML = text.split('\n').filter(function (l) { return l.trim(); }).map(tidyLine).join('');
+    desc.setAttribute('data-imdbmod-hidden', '');
   }
 
   // ---- Top bar button (every tab) ---------------------------------------------
@@ -300,7 +439,7 @@
     if (!panel) return;
     var visible = items.filter(function (d) { return !(meta[d.id] && meta[d.id].hidden); }).reverse();
     var html = '<div class="imdbmod-dl-head"><div class="imdbmod-dl-heading">Downloads</div>' +
-      iconButton('folder', '', ICON.folder, 'Open downloads folder') + iconButton('close', '', ICON.close, 'Close') + '</div>';
+      (folderChosen ? iconButton('folder', '', ICON.folder, 'Open downloads folder') : '') + iconButton('close', '', ICON.close, 'Close') + '</div>';
     if (loadError) {
       html += '<div class="imdbmod-dl-empty">' + ICON.download + '<p>Downloads aren\'t available right now.</p>' +
         '<p class="imdbmod-dl-sub">Quit Stremio and open it again to turn them on.<br>(' + esc(loadError) + ')</p></div>';
@@ -310,7 +449,16 @@
     } else {
       html += '<ul class="imdbmod-dl-list">' + visible.map(rowHtml).join('') + '</ul>';
     }
-    if (downloadsDir && !loadError) {
+    var pending = unfinished().length;
+    if (folderNote && pending && !loadError) {
+      html += '<div class="imdbmod-dl-foot imdbmod-dl-warn"><span>' + (pending === 1 ? 'Your unfinished download' : 'Your ' + pending + ' unfinished downloads') +
+        ' will move to the new folder and finish there. Finished files stay where they are.</span>' +
+        '<span class="imdbmod-dl-confirm-buttons"><button type="button" class="imdbmod-dl-link" data-action="change-folder-go">Choose folder</button>' +
+        '<button type="button" class="imdbmod-dl-link imdbmod-dl-muted" data-action="change-folder-cancel">Cancel</button></span></div>';
+    } else if (!loadError && !folderChosen) {
+      html += '<div class="imdbmod-dl-foot"><span class="imdbmod-dl-path">' + ICON.folder + 'No download folder chosen yet</span>' +
+        '<button type="button" class="imdbmod-dl-link" data-action="change-folder-go">Choose</button></div>';
+    } else if (downloadsDir && !loadError) {
       html += '<div class="imdbmod-dl-foot"><span class="imdbmod-dl-path" title="' + esc(downloadsDir) + '">' + ICON.folder +
         esc(downloadsDir.replace(/^\/Users\/[^/]+/, '~')) + '</span>' +
         '<button type="button" class="imdbmod-dl-link" data-action="change-folder">Change</button></div>' +
@@ -338,12 +486,12 @@
     if (action === 'delete' || action === 'cancel') { confirming = { id: id, action: action }; return renderPanel(); }
     if (action === 'keep') { confirming = null; return renderPanel(); }
     if (action === 'confirm') { action = confirming && confirming.id === id ? confirming.action : ''; confirming = null; }
-    if (action === 'change-folder') {
-      toast('Choose a folder in the window that just opened.');
-      return api('change-folder').then(function (r) {
-        if (!r.cancelled) toast('New downloads will be saved in ' + String(r.dir).replace(/^\/Users\/[^/]+/, '~'));
-        refresh();
-      }, function (err) { toast(err.message); });
+    if (action === 'change-folder-cancel') { folderNote = false; return renderPanel(); }
+    if (action === 'change-folder' && unfinished().length) { folderNote = true; return renderPanel(); }
+    if (action === 'change-folder' || action === 'change-folder-go') {
+      folderNote = false;
+      renderPanel();
+      return chooseFolder();
     }
     var op = { pause: 'pause', resume: 'resume', cancel: 'remove', delete: 'remove', reveal: 'reveal', open: 'open', folder: 'folder' }[action];
     if (!op) return;
@@ -360,6 +508,7 @@
   function update() {
     updateNavButtons();
     updatePlayerButton();
+    updateSourceButtons();
     renderPanel();
   }
 
@@ -387,27 +536,38 @@
     '.imdbmod-dl-count { position: absolute; top: .55rem; right: .45rem; min-width: 1.05rem; height: 1.05rem; padding: 0 .25rem; display: none;',
     '  border-radius: 1rem; background: var(--accent-color, #7b5bf5); color: #fff; font-size: .65rem; font-weight: 700; line-height: 1.05rem; text-align: center; }',
     '.imdbmod-dl-active .imdbmod-dl-count { display: block; animation: imdbmod-pulse 1.6s ease-in-out infinite; }',
-    '.imdbmod-dl-active .imdbmod-arrow, .imdbmod-dl-player[data-status="running"] .imdbmod-arrow { animation: imdbmod-drop 1.4s ease-in-out infinite; }',
+    '.imdbmod-dl-active .imdbmod-arrow, .imdbmod-dl-ringbtn[data-status="running"] .imdbmod-arrow { animation: imdbmod-drop 1.4s ease-in-out infinite; }',
     '.imdbmod-arrow { transform-box: fill-box; }',
     '@keyframes imdbmod-drop { 0% { transform: translateY(-35%); opacity: 0; } 30% { opacity: 1; } 70% { transform: translateY(0); opacity: 1; } 100% { transform: translateY(15%); opacity: 0; } }',
     '@keyframes imdbmod-pulse { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent-color, #7b5bf5) 60%, transparent); } 50% { box-shadow: 0 0 0 .3rem transparent; } }',
     // Player button
-    '.imdbmod-dl-player { display: flex; align-items: center; justify-content: center; cursor: pointer; }',
+    '.imdbmod-dl-ringbtn { display: flex; align-items: center; justify-content: center; cursor: pointer; }',
+    // Source rows: our button sits next to Stremio's play button, same size and look.
+    '[class*="stream-"]:has(> .imdbmod-dl-source) { grid-template-columns: minmax(0, 1fr) auto auto !important; }',
+    '.imdbmod-dl-source .imdbmod-dl-glyph { width: 100%; height: 100%; }',
+    '.imdbmod-dl-source .imdbmod-dl-state { color: inherit; }',
+    '.imdbmod-dl-source[data-status="idle"] .imdbmod-dl-state svg { width: var(--imdbmod-icon, 1rem); height: var(--imdbmod-icon, 1rem); }',
+    '.imdbmod-dl-source:hover { filter: brightness(1.25); }',
+    '[data-imdbmod-hidden] { display: none !important; }',
+    '.imdbmod-sr-desc { margin-top: .35rem; font-size: .9rem; line-height: 1.45; color: var(--foreground-color-secondary, #cac4d0); overflow-wrap: anywhere; }',
+    '.imdbmod-sr-chips { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1rem; margin-top: .3rem; }',
+    '.imdbmod-sr-chip { display: inline-flex; align-items: center; gap: .35rem; white-space: nowrap; color: var(--foreground-color-primary, #fff); opacity: .85; }',
+    '.imdbmod-sr-chip svg { width: 1em; height: 1em; flex: none; opacity: .65; }',
     // The glyph box is exactly the size of Stremio's other player icons; while downloading,
     // the ring fills that box and a smaller arrow / pause / tick sits inside it.
     '.imdbmod-dl-glyph { position: relative; display: flex; align-items: center; justify-content: center; width: var(--imdbmod-icon, 2rem); height: var(--imdbmod-icon, 2rem); }',
     '.imdbmod-dl-state { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; color: var(--player-foreground-color, #fff); }',
     '.imdbmod-dl-state svg { width: 100%; height: 100%; overflow: visible; }',
-    '.imdbmod-dl-player:not([data-status="idle"]):not([data-status="unavailable"]) .imdbmod-dl-state svg { width: 46%; height: 46%; }',
-    '.imdbmod-dl-player[data-status="running"] .imdbmod-dl-state svg path { stroke-width: 44; }',
+    '.imdbmod-dl-ringbtn:not([data-status="idle"]):not([data-status="unavailable"]) .imdbmod-dl-state svg { width: 46%; height: 46%; }',
+    '.imdbmod-dl-ringbtn[data-status="running"] .imdbmod-dl-state svg path { stroke-width: 44; }',
     '.imdbmod-dl-player[data-status="unavailable"] { opacity: .35; cursor: default; }',
     '.imdbmod-ring { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); display: none; }',
-    '.imdbmod-dl-player:not([data-status="idle"]):not([data-status="unavailable"]) .imdbmod-ring { display: block; }',
+    '.imdbmod-dl-ringbtn:not([data-status="idle"]):not([data-status="unavailable"]) .imdbmod-ring { display: block; }',
     '.imdbmod-ring circle { fill: none; stroke-width: 2.1; }',
     '.imdbmod-ring-track { stroke: rgba(255,255,255,.2); }',
     '.imdbmod-ring-fill { stroke: var(--accent-color, #7b5bf5); stroke-linecap: round; transition: stroke-dashoffset .6s ease; }',
-    '.imdbmod-dl-player[data-status="finished"] .imdbmod-ring-fill { stroke: var(--success-color, #22b365); }',
-    '.imdbmod-dl-player[data-status="paused"] .imdbmod-ring-fill { stroke: rgba(255,255,255,.55); }',
+    '.imdbmod-dl-ringbtn[data-status="finished"] .imdbmod-ring-fill { stroke: var(--success-color, #22b365); }',
+    '.imdbmod-dl-ringbtn[data-status="paused"] .imdbmod-ring-fill { stroke: rgba(255,255,255,.55); }',
     // Panel (dropdown under the top bar, like Stremio's own menus)
     '.imdbmod-dl-panel { position: fixed; top: calc(var(--horizontal-nav-bar-size, 5.5rem) - .5rem); right: 1.5rem; z-index: 99999;',
     '  width: min(27rem, calc(100vw - 3rem)); max-height: calc(100vh - var(--horizontal-nav-bar-size, 5.5rem) - 1.5rem); display: flex; flex-direction: column;',
@@ -453,6 +613,10 @@
     '.imdbmod-dl-confirm span { flex: 1 1 100%; color: var(--foreground-color-primary, #fff); }',
     '.imdbmod-dl-confirm .imdbmod-dl-link { padding: .3rem .8rem; font-size: .78rem; }',
     '.imdbmod-dl-link.imdbmod-dl-danger { background: var(--danger-color, #dc2626); color: #fff; }',
+    '.imdbmod-dl-warn { flex-wrap: wrap; gap: .55rem; line-height: 1.45; color: var(--foreground-color-primary, #fff); }',
+    '.imdbmod-dl-warn > span:first-child { flex: 1 1 100%; }',
+    '.imdbmod-dl-confirm-buttons { display: flex; gap: .4rem; }',
+    '.imdbmod-dl-link.imdbmod-dl-muted { background: transparent; color: var(--foreground-color-secondary, #cac4d0); }',
     '.imdbmod-dl-note { padding: .35rem 1.25rem 1rem; font-size: .75rem; color: var(--foreground-color-secondary, #cac4d0); opacity: .7; }',
     // Toast
     '.imdbmod-toast { position: fixed; left: 50%; bottom: 2rem; z-index: 100000; transform: translateX(-50%); max-width: 90vw;',
@@ -472,6 +636,7 @@
       scheduled = false;
       addNavButtons();
       if (isPlayer()) addPlayerButton();
+      if (isDetail()) addSourceButtons();
     });
   }
   function start() {
@@ -479,7 +644,7 @@
       // Ignore changes inside our own panel / buttons.
       for (var i = 0; i < mutations.length; i++) {
         var t = mutations[i].target;
-        if (!(t.closest && t.closest('.imdbmod-dl-panel, .imdbmod-dl-nav, .imdbmod-dl-player, .imdbmod-toast'))) return schedule();
+        if (!(t.closest && t.closest('.imdbmod-dl-panel, .imdbmod-dl-nav, .imdbmod-dl-player, .imdbmod-dl-source, .imdbmod-sr-desc, .imdbmod-toast'))) return schedule();
       }
     }).observe(document.body, { childList: true, subtree: true });
     window.addEventListener('hashchange', schedule);

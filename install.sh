@@ -22,10 +22,10 @@ if [[ "${1:-}" == "--uninstall" ]]; then
   cleanup_old
   rm -rf "/Applications/$APP_NAME" "$HOME/Library/Logs/StremioIMDb.log" "$HOME/Library/Logs/StremioIMDb-server.log" \
     "$HOME/Library/Application Support/StremioIMDb"
-  # Point Stremio's downloads folder back to its own location (downloaded files stay in ~/Movies).
+  # Point Stremio's downloads folder back to its own location (downloaded files stay in the folder the user chose).
   DL="$HOME/Library/Application Support/stremio-server/downloads"
   if [[ -L "$DL" ]]; then rm "$DL"; mkdir -p "$DL"; fi
-  echo "Downloaded videos were kept in ~/Movies/Stremio Downloads."
+  echo "Downloaded videos were kept in the folder you chose for them."
   echo "Removed Stremio IMDb."
   exit 0
 fi
@@ -42,5 +42,7 @@ done
 # Make Finder, Launchpad and Spotlight pick up the new app and its icon right away.
 touch "/Applications/$APP_NAME"
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "/Applications/$APP_NAME" 2>/dev/null || true
+# If the modded Stremio is open, start the new helper right away (it was stopped above).
+if pgrep -f -- "--webui-url=http://127.0.0.1:11480" >/dev/null; then open -a "/Applications/$APP_NAME"; fi
 echo "Installed to /Applications/$APP_NAME."
 echo "Open Stremio as usual: the mod loads automatically. Sign in once the first time."

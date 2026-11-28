@@ -24,9 +24,9 @@ const STREAM_PORT = 11470;
 const SERVER_KEY = process.env.STREMIO_IMDB_SERVER_KEY || '';      // secret path prefix for its download manager
 const STREMIO_BIN = process.env.STREMIO_IMDB_STREMIO_DIR || '';    // .../Stremio.app/Contents/MacOS
 const LOG_DIR = path.join(os.homedir(), 'Library/Logs');
-// The streaming server saves downloads in its own folder; point that at ~/Movies.
+// The streaming server saves downloads in its own folder; we point that at the
+// folder the user chooses (asked on their first download, no default).
 const SERVER_DOWNLOADS = path.join(os.homedir(), 'Library/Application Support/stremio-server/downloads');
-const DEFAULT_DOWNLOADS_DIR = path.join(os.homedir(), 'Movies/Stremio Downloads');
 const CONFIG_FILE = path.join(os.homedir(), 'Library/Application Support/StremioIMDb/config.json');
 
 function readConfig() {
@@ -127,6 +127,8 @@ function downloadsDir() {
   try { return fs.realpathSync(SERVER_DOWNLOADS); } catch (e) { return SERVER_DOWNLOADS; }
 }
 
+function folderChosen() { return !!readConfig().downloadsDir; }
+
 // Finds a download's file: in the current folder, or a folder used before.
 async function filePathFor(id) {
   const item = await downloader('get', { id });
@@ -145,33 +147,76 @@ function chooseFolder(current) {
       'on run argv',
       '  tell me to activate',
       '  set startDir to POSIX file (item 1 of argv)',
-      '  POSIX path of (choose folder with prompt "Choose where Stremio downloads are saved" default location startDir)',
+      '  POSIX path of (choose folder with prompt (item 2 of argv) default location startDir)',
       'end run',
     ].join('\n');
-    execFile('/usr/bin/osascript', ['-e', script, current], { timeout: 10 * 60 * 1000 }, (err, out) => {
+    const start = current && fs.existsSync(current) ? current : os.homedir();
+    const prompt = folderChosen() ? 'Choose a new folder for Stremio downloads' : 'Choose where Stremio saves your downloads';
+    execFile('/usr/bin/osascript', ['-e', script, start, prompt], { timeout: 10 * 60 * 1000 }, (err, out) => {
       if (err) return /-128|cancel/i.test(String(err.message)) ? resolve('') : reject(new Error('Couldn\'t open the folder picker.'));
       resolve(String(out).trim().replace(/\/$/, ''));
     });
   });
 }
 
-// Points the streaming server's downloads folder at `dir`.
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Moves a file, also across disks.
+async function moveFile(from, to) {
+  try { await fs.promises.rename(from, to); } catch (err) {
+    if (err.code !== 'EXDEV') throw err;
+    await fs.promises.copyFile(from, to);
+    await fs.promises.unlink(from);
+  }
+}
+
+// Points the streaming server's downloads folder at `dir`. The server can only
+// use one folder, so unfinished downloads move with it (running ones are paused
+// for a moment and then carry on); finished files stay where they are.
 async function setDownloadsFolder(dir) {
-  const items = await downloader('getAll').catch(() => []);
-  if (items.some((d) => d.status === 'running' || d.status === 'paused')) {
-    throw new Error('Finish or cancel the current downloads before changing the folder.');
+  // Check this Mac lets us write there (macOS can block folders like Downloads).
+  const probe = path.join(dir, '.stremio-imdb-write-test');
+  try { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(probe, ''); fs.unlinkSync(probe); } catch (e) {
+    throw new Error('macOS didn\'t allow saving in that folder. Choose another folder, or allow access in System Settings → Privacy & Security → Files and Folders.');
   }
   const st = fs.lstatSync(SERVER_DOWNLOADS, { throwIfNoEntry: false });
-  if (st && !st.isSymbolicLink()) throw new Error('Stremio\'s own downloads folder has files in it, so it can\'t be changed.');
-  fs.mkdirSync(dir, { recursive: true });
-  fs.accessSync(dir, fs.constants.W_OK);
   const old = downloadsDir();
-  if (st) fs.unlinkSync(SERVER_DOWNLOADS);
-  fs.symlinkSync(dir, SERVER_DOWNLOADS);
   const config = readConfig();
+  const same = st && st.isSymbolicLink() && old === fs.realpathSync(dir);
+  let moved = 0;
+  if (!same) {
+    const items = await downloader('getAll').catch(() => []);
+    const unfinished = items.filter((d) => (d.status === 'running' || d.status === 'paused') && d.fileName);
+    const running = unfinished.filter((d) => d.status === 'running');
+    for (const d of running) await downloader('pause', { id: d.id }).catch(() => {});
+    if (running.length) await sleep(800);                       // let the files close
+    try {
+      // Files to move: unfinished downloads, or everything if this is Stremio's own (real) folder.
+      const names = st && !st.isSymbolicLink()
+        ? fs.readdirSync(SERVER_DOWNLOADS).filter((f) => f !== '.DS_Store')
+        : unfinished.map((d) => path.basename(d.fileName));
+      for (const name of names) {
+        const from = path.join(old, name);
+        if (!fs.existsSync(from)) continue;
+        let to = path.join(dir, name);
+        if (fs.existsSync(to)) throw new Error(`"${name}" already exists in that folder.`);
+        await moveFile(from, to);
+        if (unfinished.some((d) => path.basename(d.fileName) === name)) moved++;
+      }
+      if (st && st.isSymbolicLink()) fs.unlinkSync(SERVER_DOWNLOADS);
+      else if (st) fs.rmSync(SERVER_DOWNLOADS, { recursive: true });
+      fs.mkdirSync(path.dirname(SERVER_DOWNLOADS), { recursive: true });
+      fs.symlinkSync(dir, SERVER_DOWNLOADS);
+    } finally {
+      for (const d of running) await downloader('resume', { id: d.id }).catch(() => {});
+    }
+    // Remember the old folder so finished files there can still be played and shown.
+    if (st && st.isSymbolicLink()) config.previousDirs = [old].concat(config.previousDirs || []);
+  }
   config.downloadsDir = dir;
-  config.previousDirs = [old].concat(config.previousDirs || []).filter((d, i, a) => d !== dir && a.indexOf(d) === i).slice(0, 10);
+  config.previousDirs = (config.previousDirs || []).filter((d, i, a) => d !== dir && a.indexOf(d) === i).slice(0, 10);
   writeConfig(config);
+  return moved;
 }
 
 async function handleDownloads(req, res, url) {
@@ -181,11 +226,15 @@ async function handleDownloads(req, res, url) {
   const op = url.pathname.slice('/__imdb/downloads/'.length);
   const id = url.searchParams.get('id') || '';
   try {
-    if (op === 'list') return sendJson(res, 200, { dir: downloadsDir(), items: await downloader('getAll') });
+    if (op === 'list') {
+      const chosen = folderChosen();
+      return sendJson(res, 200, { chosen, dir: chosen ? downloadsDir() : '', items: await downloader('getAll') });
+    }
     if (req.method !== 'POST') return sendJson(res, 405, { error: 'POST required' });
     if (op === 'add') {
       const target = url.searchParams.get('url') || '';
       if (!/^https?:\/\//.test(target)) return sendJson(res, 400, { error: 'This stream can\'t be downloaded.' });
+      if (!folderChosen()) return sendJson(res, 409, { error: 'Choose a folder for your downloads first.', needsFolder: true });
       return sendJson(res, 200, await downloader('add', { url: target }));
     }
     if (op === 'pause' || op === 'resume' || op === 'remove') return sendJson(res, 200, await downloader(op, { id }));
@@ -195,14 +244,15 @@ async function handleDownloads(req, res, url) {
       return sendJson(res, 200, { success: true });
     }
     if (op === 'folder') {
+      if (!folderChosen()) return sendJson(res, 409, { error: 'Choose a folder for your downloads first.', needsFolder: true });
       execFile('/usr/bin/open', [downloadsDir()]);
       return sendJson(res, 200, { success: true });
     }
     if (op === 'change-folder') {
-      const dir = await chooseFolder(downloadsDir());
-      if (!dir) return sendJson(res, 200, { cancelled: true, dir: downloadsDir() });
-      await setDownloadsFolder(dir);
-      return sendJson(res, 200, { dir: downloadsDir() });
+      const dir = await chooseFolder(folderChosen() ? downloadsDir() : path.join(os.homedir(), 'Movies'));
+      if (!dir) return sendJson(res, 200, { cancelled: true });
+      const moved = await setDownloadsFolder(dir);
+      return sendJson(res, 200, { dir: downloadsDir(), moved });
     }
     sendJson(res, 404, { error: 'unknown action' });
   } catch (err) {
@@ -210,12 +260,13 @@ async function handleDownloads(req, res, url) {
   }
 }
 
-// Put downloads in ~/Movies/Stremio Downloads, or the folder the user chose
-// (only if the server's own folder is empty).
+// Keep the streaming server's downloads folder pointed at the folder the user
+// chose. Nothing is set up until they choose one (on their first download).
 function setUpDownloadsFolder() {
   try {
-    const DOWNLOADS_DIR = readConfig().downloadsDir || DEFAULT_DOWNLOADS_DIR;
-    fs.mkdirSync(DOWNLOADS_DIR, { recursive: true });
+    const dir = readConfig().downloadsDir;
+    if (!dir) return;
+    fs.mkdirSync(dir, { recursive: true });
     const st = fs.lstatSync(SERVER_DOWNLOADS, { throwIfNoEntry: false });
     if (st && st.isSymbolicLink()) return;
     if (st && st.isDirectory()) {
@@ -223,7 +274,7 @@ function setUpDownloadsFolder() {
       fs.rmSync(SERVER_DOWNLOADS, { recursive: true });
     }
     fs.mkdirSync(path.dirname(SERVER_DOWNLOADS), { recursive: true });
-    fs.symlinkSync(DOWNLOADS_DIR, SERVER_DOWNLOADS);
+    fs.symlinkSync(dir, SERVER_DOWNLOADS);
   } catch (err) {
     console.error('downloads folder:', err.message);
   }

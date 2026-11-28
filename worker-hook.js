@@ -26,6 +26,8 @@
   var playerChannel = new BroadcastChannel('imdb-mod-player');
   var originalPost = self.postMessage;
   var last = '';
+  var streamsChannel = new BroadcastChannel('imdb-mod-streams');
+  var lastStreams = '';
   function pad(n) { return (n < 10 ? '0' : '') + n; }
   self.postMessage = function (message) {
     try {
@@ -40,6 +42,26 @@
         var payload = { url: (links && links.download) || null, title: title, poster: (meta && meta.poster) || null };
         var key = JSON.stringify(payload);
         if (key !== last) { last = key; playerChannel.postMessage(payload); }
+      }
+      // Movie / episode page: share each source's download link, keyed by the
+      // link Stremio puts on the source row, for the download buttons there.
+      if (data && Array.isArray(data.streams) && data.selected && data.selected.streamPath) {
+        var links2 = {};
+        data.streams.forEach(function (group) {
+          var list = group && group.content && group.content.type === 'Ready' ? group.content.content : [];
+          (list || []).forEach(function (s) {
+            var d = s && s.deepLinks;
+            if (d && d.player && d.externalPlayer && d.externalPlayer.download) links2[d.player] = d.externalPlayer.download;
+          });
+        });
+        var metaReady = (data.metaItems || []).map(function (m) { return m && m.content && m.content.type === 'Ready' ? m.content.content : null; })
+          .filter(Boolean)[0];
+        var name = (metaReady && metaReady.name) || '';
+        var parts = String(data.selected.streamPath.id || '').split(':');
+        if (parts.length >= 3 && /^\d+$/.test(parts[parts.length - 2])) name += ' S' + pad(+parts[parts.length - 2]) + 'E' + pad(+parts[parts.length - 1]);
+        var payload2 = { title: name, poster: (metaReady && metaReady.poster) || null, links: links2 };
+        var key2 = JSON.stringify(payload2);
+        if (key2 !== lastStreams) { lastStreams = key2; streamsChannel.postMessage(payload2); }
       }
     } catch (e) {}
     return originalPost.apply(self, arguments);
