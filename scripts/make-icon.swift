@@ -52,21 +52,21 @@ func render(_ size: Int) -> Data {
         sourceImage.draw(in: full, from: crop, operation: .sourceOver, fraction: 1)
 
         // Badge: IMDb yellow, rounded, bottom-right, kept inside the system's rounded mask.
-        let badge = NSRect(x: s * 0.40, y: s * 0.12, width: s * 0.48, height: s * 0.24)
-        let path = NSBezierPath(roundedRect: badge, xRadius: s * 0.045, yRadius: s * 0.045)
+        let badge = NSRect(x: s * 0.496, y: s * 0.12, width: s * 0.384, height: s * 0.192)
+        let path = NSBezierPath(roundedRect: badge, xRadius: s * 0.036, yRadius: s * 0.036)
         let shadow = NSShadow()
         shadow.shadowColor = NSColor.black.withAlphaComponent(0.45)
-        shadow.shadowBlurRadius = s * 0.02
-        shadow.shadowOffset = NSSize(width: 0, height: -s * 0.008)
+        shadow.shadowBlurRadius = s * 0.016
+        shadow.shadowOffset = NSSize(width: 0, height: -s * 0.0064)
         shadow.set()
         NSColor(red: 0xF5 / 255.0, green: 0xC5 / 255.0, blue: 0x18 / 255.0, alpha: 1).setFill()
         path.fill()
         NSShadow().set()
         NSColor.black.withAlphaComponent(0.85).setStroke()
-        path.lineWidth = max(1, s * 0.012)
+        path.lineWidth = max(1, s * 0.0096)
         path.stroke()
 
-        let font = NSFont.systemFont(ofSize: s * 0.145, weight: .black)
+        let font = NSFont.systemFont(ofSize: s * 0.116, weight: .black)
         let text = NSAttributedString(string: "IMDb", attributes: [.font: font, .foregroundColor: NSColor.black])
         let t = text.size()
         text.draw(at: NSPoint(x: badge.midX - t.width / 2, y: badge.midY - t.height / 2))

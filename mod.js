@@ -1,5 +1,5 @@
-// Injected into Stremio's web UI. On Discover: shows an IMDb rating badge on
-// each poster and adds a "Sort by IMDb" toggle. Ratings come from the catalog
+// Injected into Stremio's web UI. Shows an IMDb rating badge on each poster
+// and adds a "Sort by IMDb" toggle to Discover. Ratings come from the catalog
 // responses Stremio itself loads (see worker-hook.js).
 (function () {
   if (window.__imdbMod) return;
@@ -69,9 +69,10 @@
     bar.appendChild(button);
   }
 
+  // Badges show on every poster grid (Board, Discover, Library, Search);
+  // the sort button and sorting apply to Discover only.
   function apply() {
-    if (!isDiscover()) return;
-    addButton();
+    if (isDiscover()) addButton();
     var links = document.querySelectorAll('[class*="meta-items-container"] a[href^="#/detail/"]');
     links.forEach(function (link) {
       var id = decodeURIComponent(link.getAttribute('href').split('/')[3] || '');
@@ -94,7 +95,8 @@
 
       // Grid items are reordered with CSS `order`, so React's DOM is untouched.
       var item = link.parentElement;
-      var order = sortOn ? (rating > 0 ? String(-Math.round(rating * 10)) : '1') : '';
+      var sortable = sortOn && link.closest('[class*="discover-content"]');
+      var order = sortable ? (rating > 0 ? String(-Math.round(rating * 10)) : '1') : '';
       if (item.style.order !== order) item.style.order = order;
     });
   }
