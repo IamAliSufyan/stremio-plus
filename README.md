@@ -13,7 +13,7 @@
 
 ## What you get
 
-- **★ IMDb rating on every poster** in Discover: Popular, New, Featured, every genre, movies and series.
+- **★ IMDb rating on every poster:** Board (home), Discover, Library and Search, for movies and series.
 - **★ Sort by IMDb** button next to Discover's filters, highest rated first. Click again for Stremio's normal order.
 - **Works from the normal Stremio icon.** After setup, open Stremio as usual (Dock, Launchpad, Spotlight) and the mod loads by itself.
 - **Safe and easy to undo.** The Stremio app itself is never modified, and ratings come from data Stremio already loads. No API keys, no accounts, nothing sent anywhere.
@@ -48,8 +48,8 @@ After the first launch you don't need the Stremio IMDb icon any more: **open Str
 
 ## How to use it
 
-1. Open Stremio and go to **Discover**. Posters now show their IMDb rating in the top-right corner.
-2. Click **★ Sort by IMDb** to see the highest-rated titles first. Pick a genre to get, for example, the top-rated comedies.
+1. Open Stremio. Posters on the Board, Discover, Library and Search show their IMDb rating in the top-right corner.
+2. In **Discover**, click **★ Sort by IMDb** to see the highest-rated titles first. Pick a genre to get, for example, the top-rated comedies.
 3. Click it again to go back to Stremio's normal order. Your choice is remembered.
 
 Stremio loads Discover in pages, so sorting covers the titles loaded so far, and new ones are sorted in as you scroll. Titles without an IMDb rating (for example, unreleased ones) have no badge and go to the end.
