@@ -2,3 +2,4 @@
 helper.log
 node_modules/
 *.log
+build/

@@ -25,7 +25,8 @@ It extends Stremio's own Discover screen. It isn't a separate catalog addon, and
 ## Requirements
 
 - macOS with **Stremio 5** installed in `/Applications` (tested with 5.1.25)
-- **Node.js 18 or newer** (`brew install node`)
+- No Node.js install needed: the app uses the Node.js that ships inside Stremio.
+- To build from source: Xcode Command Line Tools (`xcode-select --install`)
 
 ## Install
 
@@ -35,7 +36,17 @@ cd stremio-imdb-ratings
 ./install.sh
 ```
 
-This puts a **Stremio IMDb** launcher in `~/Applications`. Drag it to your Dock and use it instead of the normal Stremio icon.
+This builds **Stremio IMDb.app** (Stremio's icon with a yellow IMDb badge) and puts it in `/Applications`. Open it from Applications or Launchpad, or drag it to your Dock, and use it instead of the normal Stremio icon.
+
+### Install on other Macs with the DMG
+
+`./install.sh` also creates `build/Stremio-IMDb.dmg` (or run `./build.sh` on its own). Copy the DMG to another Mac, open it, and drag **Stremio IMDb** into **Applications**.
+
+When you open Stremio IMDb:
+- **Stremio isn't installed (or is older than version 5):** it shows a message with a **Download Stremio** button that opens the official download page. Install Stremio, then open Stremio IMDb again.
+- **Stremio is installed:** it opens Stremio with the IMDb ratings mod.
+
+The app is ad-hoc signed, not notarized by Apple. The first time you open it on a new Mac, macOS may block it. Right-click the app and choose **Open**, or go to **System Settings → Privacy & Security → Open Anyway**.
 
 The first time, sign in to your Stremio account inside the modded app. It runs from a local address, so its login is stored separately from the normal app. Your library and addons sync from your account as usual.
 
@@ -54,7 +65,8 @@ Stremio 5 for macOS is a native shell that shows the official web UI from `web.s
 - `server.js` is a tiny local helper on `127.0.0.1:11480`. It serves the official web UI unchanged, plus two scripts:
   - `mod.js` is added to the page and draws the badges and the sort button. Sorting uses CSS `order`, so Stremio's own React DOM is not rearranged.
   - `worker-hook.js` is added to the start of Stremio's `worker.js`. It reads `imdbRating` from the catalog responses Stremio already fetches and passes it to the page with a `BroadcastChannel`.
-- The **Stremio IMDb** launcher (an AppleScript app made by `install.sh`) starts the helper and opens Stremio with `--webui-url=http://127.0.0.1:11480/`.
+- The **Stremio IMDb** app (an AppleScript launcher built by `build.sh` from `scripts/launcher.applescript`) checks that Stremio 5 is installed, starts the bundled helper with Stremio's own Node.js, and opens Stremio with `--webui-url=http://127.0.0.1:11480/`.
+- The app icon is generated at build time from your installed Stremio icon (`scripts/make-icon.swift`). No Stremio artwork is stored in this repo.
 - The helper shuts itself down about a minute after Stremio is closed.
 
 ## Privacy and security
@@ -70,12 +82,12 @@ Stremio 5 for macOS is a native shell that shows the official web UI from `web.s
 ./install.sh --uninstall
 ```
 
-This removes the launcher and the helper files. Stremio itself is never modified.
+This removes the app from `/Applications` and its log. If you installed from the DMG, just drag **Stremio IMDb** from Applications to the Trash. Stremio itself is never modified.
 
 ## Troubleshooting
 
 - **No badges:** make sure you opened **Stremio IMDb**, not Stremio. If Stremio was already open, the launcher restarts it.
-- **Helper log:** `~/Library/Application Support/StremioIMDb/helper.log`
+- **Helper log:** `~/Library/Logs/StremioIMDb.log`
 - **After a Stremio web UI redesign:** the CSS selectors in `mod.js` may need updating. Issues and PRs are welcome.
 
 ## Limitations

@@ -1,22 +1,45 @@
 // Local helper: serves the official Stremio web UI (web.stremio.com) with the
 // IMDb mod injected. Stremio is started with --webui-url pointing here.
+// Uses only Node's built-in modules so it runs on the Node.js bundled with
+// Stremio (v16), with no separate Node install needed.
 const http = require('http');
+const https = require('https');
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 
 const PORT = Number(process.env.PORT) || 11480;
-const UPSTREAM = 'https://web.stremio.com';
+const UPSTREAM_HOST = 'web.stremio.com';
 const MOD_JS = path.join(__dirname, 'mod.js');
 const WORKER_HOOK = fs.readFileSync(path.join(__dirname, 'worker-hook.js'), 'utf8');
 const WATCH_STREMIO = process.argv.includes('--exit-with-stremio');
 
+function fetchUpstream(pathAndQuery, userAgent) {
+  return new Promise((resolve, reject) => {
+    const req = https.get(
+      { host: UPSTREAM_HOST, path: pathAndQuery, headers: { 'user-agent': userAgent || 'Mozilla/5.0' } },
+      resolve
+    );
+    req.on('error', reject);
+    req.setTimeout(20000, () => req.destroy(new Error('timeout')));
+  });
+}
+
+function readBody(stream) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    stream.on('data', (c) => chunks.push(c));
+    stream.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    stream.on('error', reject);
+  });
+}
+
 const server = http.createServer(async (req, res) => {
   try {
-    const url = new URL(req.url, UPSTREAM);
+    const url = new URL(req.url, 'https://' + UPSTREAM_HOST);
 
     if (url.pathname === '/__imdb/mod.js') {
-      console.log(new Date().toISOString(), 'mod.js loaded by', req.headers['user-agent']);
+      console.log(new Date().toISOString(), 'mod.js loaded');
       res.writeHead(200, { 'content-type': 'application/javascript', 'cache-control': 'no-store' });
       return res.end(fs.readFileSync(MOD_JS));
     }
@@ -26,29 +49,24 @@ const server = http.createServer(async (req, res) => {
       return res.end();
     }
 
-    const upstream = await fetch(UPSTREAM + url.pathname + url.search, {
-      method: req.method,
-      headers: { 'user-agent': req.headers['user-agent'] || 'Mozilla/5.0' },
-    });
-    const type = upstream.headers.get('content-type') || '';
-    const headers = { 'content-type': type };
+    const upstream = await fetchUpstream(url.pathname + url.search, req.headers['user-agent']);
+    const headers = { 'content-type': upstream.headers['content-type'] || '' };
 
     if (url.pathname === '/' || url.pathname === '/index.html') {
-      let html = await upstream.text();
-      html = html.replace('<head>', '<head><script src="/__imdb/mod.js"></script>');
-      res.writeHead(upstream.status, { ...headers, 'cache-control': 'no-store' });
+      const html = (await readBody(upstream)).replace('<head>', '<head><script src="/__imdb/mod.js"></script>');
+      res.writeHead(upstream.statusCode, { ...headers, 'cache-control': 'no-store' });
       return res.end(html);
     }
     if (/\/scripts\/worker\.js$/.test(url.pathname)) {
-      const js = await upstream.text();
-      res.writeHead(upstream.status, headers);
+      const js = await readBody(upstream);
+      res.writeHead(upstream.statusCode, headers);
       return res.end(WORKER_HOOK + '\n' + js);
     }
 
-    const cc = upstream.headers.get('cache-control');
-    if (cc) headers['cache-control'] = cc;
-    res.writeHead(upstream.status, headers);
-    res.end(Buffer.from(await upstream.arrayBuffer()));
+    if (upstream.headers['cache-control']) headers['cache-control'] = upstream.headers['cache-control'];
+    if (upstream.headers.location) headers.location = upstream.headers.location;
+    res.writeHead(upstream.statusCode, headers);
+    upstream.pipe(res);
   } catch (err) {
     console.error(req.url, err.message);
     res.writeHead(502, { 'content-type': 'text/plain' });
