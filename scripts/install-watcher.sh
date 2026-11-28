@@ -1,7 +1,7 @@
 #!/bin/bash
 # Installs (or updates) the LaunchAgent that runs watcher.sh at login, so that
 # opening Stremio directly also loads the IMDb mod.
-# Usage: install-watcher.sh "/Applications/Stremio IMDb.app"
+# Usage: install-watcher.sh "/Applications/Stremio Plus.app"
 #        install-watcher.sh --remove
 set -euo pipefail
 

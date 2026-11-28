@@ -1,6 +1,6 @@
 // Captures README screenshots of the real Stremio web UI (before / after / sorted)
 // with headless Chrome over the DevTools protocol, plus poster positions for the demo video.
-// Needs: Google Chrome, Node 22+, and the Stremio IMDb helper running on 127.0.0.1:11480.
+// Needs: Google Chrome, Node 22+, and the Stremio Plus helper running on 127.0.0.1:11480.
 // Usage: node demo/capture.mjs
 import { spawn } from 'node:child_process';
 import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';

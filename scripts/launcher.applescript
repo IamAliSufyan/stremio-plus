@@ -1,4 +1,4 @@
--- Stremio IMDb launcher.
+-- Stremio Plus launcher.
 -- 1. Checks that Stremio 5 is installed; if not, offers the official download page.
 -- 2. Starts the local helper (bundled in this app) with Stremio's own Node.js.
 -- 3. Opens Stremio with --webui-url pointing at the helper, and --server-url
@@ -16,9 +16,9 @@ on run
 
 	if stremioPath is "" then
 		display dialog "Stremio is not installed on this Mac." & return & return & ¬
-			"Stremio IMDb adds IMDb ratings to the Stremio app, so Stremio needs to be installed first." & return & return & ¬
-			"Download and install Stremio, then open Stremio IMDb again." buttons {"Cancel", "Download Stremio"} ¬
-			default button "Download Stremio" cancel button "Cancel" with title "Stremio IMDb" with icon caution
+			"Stremio Plus adds features to the Stremio app, so Stremio needs to be installed first." & return & return & ¬
+			"Download and install Stremio, then open Stremio Plus again." buttons {"Cancel", "Download Stremio"} ¬
+			default button "Download Stremio" cancel button "Cancel" with title "Stremio Plus" with icon caution
 		open location downloadURL
 		return
 	end if
@@ -26,12 +26,17 @@ on run
 	set stremioVersion to do shell script "/usr/bin/defaults read " & quoted form of (stremioPath & "/Contents/Info.plist") & " CFBundleShortVersionString 2>/dev/null || echo 0"
 	set majorVersion to (do shell script "echo " & quoted form of stremioVersion & " | cut -d. -f1") as integer
 	if majorVersion < 5 then
-		display dialog "Stremio IMDb needs Stremio 5 or newer. This Mac has Stremio " & stremioVersion & "." & return & return & ¬
-			"Download the latest Stremio, then open Stremio IMDb again." buttons {"Cancel", "Download Stremio"} ¬
-			default button "Download Stremio" cancel button "Cancel" with title "Stremio IMDb" with icon caution
+		display dialog "Stremio Plus needs Stremio 5 or newer. This Mac has Stremio " & stremioVersion & "." & return & return & ¬
+			"Download the latest Stremio, then open Stremio Plus again." buttons {"Cancel", "Download Stremio"} ¬
+			default button "Download Stremio" cancel button "Cancel" with title "Stremio Plus" with icon caution
 		open location downloadURL
 		return
 	end if
+
+	-- The app was called "Stremio IMDb" before 1.5.0: move that old copy to the Trash.
+	do shell script "old=/Applications/'Stremio IMDb.app'; me=" & quoted form of (POSIX path of (path to me)) & "; " & ¬
+		"if [ -d \"$old\" ] && [ \"${me%/}\" != \"$old\" ]; then t=\"$HOME/.Trash/Stremio IMDb.app\"; " & ¬
+		"[ -e \"$t\" ] && t=\"$HOME/.Trash/Stremio IMDb $(date +%s).app\"; mv \"$old\" \"$t\"; fi; true"
 
 	-- Make sure the background watcher is installed, so opening Stremio directly
 	-- also loads the mod (skipped when running from the DMG).
@@ -46,7 +51,7 @@ on run
 	set helperJs to (POSIX path of (path to me)) & "Contents/Resources/helper/server.js"
 	set nodeBin to findNode(stremioPath)
 	if nodeBin is "" then
-		display dialog "Could not find Node.js inside Stremio or on this Mac." buttons {"OK"} default button "OK" with title "Stremio IMDb" with icon stop
+		display dialog "Could not find Node.js inside Stremio or on this Mac." buttons {"OK"} default button "OK" with title "Stremio Plus" with icon stop
 		return
 	end if
 	-- Private key for the streaming server's download manager (created once, readable only by this user).

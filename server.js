@@ -94,11 +94,16 @@ const server = http.createServer(async (req, res) => {
   } catch (err) {
     console.error(req.url, err.message);
     res.writeHead(502, { 'content-type': 'text/plain' });
-    res.end('Stremio IMDb helper: could not reach web.stremio.com');
+    res.end('Stremio Plus helper: could not reach web.stremio.com');
   }
 });
 
 // ---- Downloads -------------------------------------------------------------
+
+// What the player is doing and the download titles, sent by the page every
+// second; read by the menu bar icon.
+let playerState = { state: 'none', title: '', at: 0 };
+let downloadTitles = {};
 
 function sendJson(res, status, body) {
   res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
@@ -137,7 +142,7 @@ async function filePathFor(id) {
   const dirs = [downloadsDir()].concat(readConfig().previousDirs || []);
   const found = dirs.map((d) => path.join(d, name)).find((f) => fs.existsSync(f));
   if (!found) throw new Error('The file was moved or deleted.');
-  return found;
+  return fs.realpathSync(found);
 }
 
 // Native folder picker (runs on this Mac, shown in front of Stremio).
@@ -170,9 +175,10 @@ async function moveFile(from, to) {
   }
 }
 
-// Points the streaming server's downloads folder at `dir`. The server can only
-// use one folder, so unfinished downloads move with it (running ones are paused
-// for a moment and then carry on); finished files stay where they are.
+// Points the streaming server's downloads folder at `dir`. New downloads go
+// there. Unfinished downloads stay in the folder they started in and finish
+// there: the server only knows one folder, so each gets a hidden link in the
+// new folder that points back at its file (removed once it finishes).
 async function setDownloadsFolder(dir) {
   // Check this Mac lets us write there (macOS can block folders like Downloads).
   const probe = path.join(dir, '.stremio-imdb-write-test');
@@ -183,61 +189,137 @@ async function setDownloadsFolder(dir) {
   const old = downloadsDir();
   const config = readConfig();
   const same = st && st.isSymbolicLink() && old === fs.realpathSync(dir);
-  let moved = 0;
+  let unfinishedCount = 0;
   if (!same) {
     const items = await downloader('getAll').catch(() => []);
     const unfinished = items.filter((d) => (d.status === 'running' || d.status === 'paused') && d.fileName);
-    const running = unfinished.filter((d) => d.status === 'running');
-    for (const d of running) await downloader('pause', { id: d.id }).catch(() => {});
-    if (running.length) await sleep(800);                       // let the files close
-    try {
-      // Files to move: unfinished downloads, or everything if this is Stremio's own (real) folder.
-      const names = st && !st.isSymbolicLink()
-        ? fs.readdirSync(SERVER_DOWNLOADS).filter((f) => f !== '.DS_Store')
-        : unfinished.map((d) => path.basename(d.fileName));
-      for (const name of names) {
+    if (st && !st.isSymbolicLink()) {
+      // Stremio's own hidden folder (used before a folder was chosen): it gets replaced
+      // by the link, so its files have to move to the chosen folder.
+      for (const name of fs.readdirSync(SERVER_DOWNLOADS).filter((f) => f !== '.DS_Store')) {
+        const to = path.join(dir, name);
+        if (fs.existsSync(to)) throw new Error(`"${name}" already exists in that folder.`);
+      }
+      const running = unfinished.filter((d) => d.status === 'running');
+      for (const d of running) await downloader('pause', { id: d.id }).catch(() => {});
+      if (running.length) await sleep(800);                     // let the files close
+      try {
+        for (const name of fs.readdirSync(SERVER_DOWNLOADS).filter((f) => f !== '.DS_Store')) {
+          await moveFile(path.join(SERVER_DOWNLOADS, name), path.join(dir, name));
+        }
+        fs.rmSync(SERVER_DOWNLOADS, { recursive: true });
+        fs.symlinkSync(dir, SERVER_DOWNLOADS);
+      } finally {
+        for (const d of running) await downloader('resume', { id: d.id }).catch(() => {});
+      }
+    } else {
+      const links = [];
+      for (const d of unfinished) {
+        const name = path.basename(d.fileName);
         const from = path.join(old, name);
         if (!fs.existsSync(from)) continue;
-        let to = path.join(dir, name);
-        if (fs.existsSync(to)) throw new Error(`"${name}" already exists in that folder.`);
-        await moveFile(from, to);
-        if (unfinished.some((d) => path.basename(d.fileName) === name)) moved++;
+        const target = fs.realpathSync(from);
+        const to = path.join(dir, name);
+        if (fs.existsSync(to) || fs.lstatSync(to, { throwIfNoEntry: false })) {
+          if (fs.realpathSync(to) === target) continue;
+          throw new Error(`"${name}" already exists in that folder. Choose another folder or rename that file.`);
+        }
+        links.push([target, to]);
       }
-      if (st && st.isSymbolicLink()) fs.unlinkSync(SERVER_DOWNLOADS);
-      else if (st) fs.rmSync(SERVER_DOWNLOADS, { recursive: true });
+      for (const [target, to] of links) {
+        fs.symlinkSync(target, to);
+        execFile('/usr/bin/chflags', ['-h', 'hidden', to], () => {});   // keep it out of sight in Finder
+      }
+      unfinishedCount = links.length;
+      // A running download keeps writing to its open file; after a pause or a
+      // restart the server reopens it through the link.
+      if (st) fs.unlinkSync(SERVER_DOWNLOADS);
       fs.mkdirSync(path.dirname(SERVER_DOWNLOADS), { recursive: true });
       fs.symlinkSync(dir, SERVER_DOWNLOADS);
-    } finally {
-      for (const d of running) await downloader('resume', { id: d.id }).catch(() => {});
+      // Remember the old folder so finished files there can still be played and shown.
+      if (st) config.previousDirs = [old].concat(config.previousDirs || []);
     }
-    // Remember the old folder so finished files there can still be played and shown.
-    if (st && st.isSymbolicLink()) config.previousDirs = [old].concat(config.previousDirs || []);
   }
   config.downloadsDir = dir;
   config.previousDirs = (config.previousDirs || []).filter((d, i, a) => d !== dir && a.indexOf(d) === i).slice(0, 10);
   writeConfig(config);
-  return moved;
+  return unfinishedCount;
+}
+
+// Removes the hidden links left for downloads that have finished or are gone.
+function cleanFolderLinks(items) {
+  const current = downloadsDir();
+  const previous = readConfig().previousDirs || [];
+  const active = new Set(items.filter((d) => d.status !== 'finished' && d.fileName).map((d) => path.basename(d.fileName)));
+  for (const dir of [current].concat(previous)) {
+    let names = [];
+    try { names = fs.readdirSync(dir); } catch (e) { continue; }
+    for (const name of names) {
+      const file = path.join(dir, name);
+      const st = fs.lstatSync(file, { throwIfNoEntry: false });
+      // Links in the current folder stay while their download is unfinished;
+      // links in a folder we left are never needed again.
+      if (!st || !st.isSymbolicLink() || (dir === current && active.has(name))) continue;
+      let target = '';
+      try { target = fs.readlinkSync(file); } catch (e) { continue; }
+      // Only our own links: ones pointing at a file in a folder used before.
+      if (previous.some((d) => target.startsWith(d + path.sep))) {
+        try { fs.unlinkSync(file); } catch (e) {}
+      }
+    }
+  }
 }
 
 async function handleDownloads(req, res, url) {
   // Only the Stremio page may use this (a custom header can't be sent cross-site without CORS approval).
   if (req.headers['x-imdbmod'] !== '1') return sendJson(res, 403, { error: 'forbidden' });
-  if (!SERVER_KEY) return sendJson(res, 503, { error: 'Downloads need Stremio to be opened with Stremio IMDb.' });
+  if (!SERVER_KEY) return sendJson(res, 503, { error: 'Downloads need Stremio to be opened with Stremio Plus.' });
   const op = url.pathname.slice('/__imdb/downloads/'.length);
   const id = url.searchParams.get('id') || '';
   try {
     if (op === 'list') {
       const chosen = folderChosen();
-      return sendJson(res, 200, { chosen, dir: chosen ? downloadsDir() : '', items: await downloader('getAll') });
+      const items = await downloader('getAll');
+      if (chosen) cleanFolderLinks(items);
+      return sendJson(res, 200, { chosen, dir: chosen ? downloadsDir() : '', items });
+    }
+    if (op === 'status') {
+      const items = await downloader('getAll').catch(() => []);
+      const fresh = Date.now() - playerState.at < 4000;          // Stremio closed: no player
+      return sendJson(res, 200, {
+        player: fresh ? { state: playerState.state, title: playerState.title } : { state: 'none', title: '' },
+        downloads: items.map((d) => ({ title: downloadTitles[d.id] || d.fileName || d.name || 'Video', status: d.status, progress: Number(d.progress) || 0 })),
+      });
     }
     if (req.method !== 'POST') return sendJson(res, 405, { error: 'POST required' });
+    if (op === 'player') {
+      const body = JSON.parse(await readBody(req) || '{}');
+      const state = ['playing', 'paused', 'buffering'].includes(body.state) ? body.state : 'none';
+      playerState = { state, title: String(body.title || '').slice(0, 200), at: Date.now() };
+      if (body.titles && typeof body.titles === 'object') downloadTitles = body.titles;
+      return sendJson(res, 200, { success: true });
+    }
     if (op === 'add') {
       const target = url.searchParams.get('url') || '';
       if (!/^https?:\/\//.test(target)) return sendJson(res, 400, { error: 'This stream can\'t be downloaded.' });
       if (!folderChosen()) return sendJson(res, 409, { error: 'Choose a folder for your downloads first.', needsFolder: true });
       return sendJson(res, 200, await downloader('add', { url: target }));
     }
-    if (op === 'pause' || op === 'resume' || op === 'remove') return sendJson(res, 200, await downloader(op, { id }));
+    if (op === 'remove') {
+      // Cancelling an unfinished download whose file is in an older folder: the server
+      // only deletes the link, so delete the partial file it points at too.
+      const item = await downloader('get', { id }).catch(() => null);
+      let partial = '';
+      if (item && item.status !== 'finished' && item.fileName) {
+        const link = path.join(downloadsDir(), path.basename(item.fileName));
+        const st = fs.lstatSync(link, { throwIfNoEntry: false });
+        if (st && st.isSymbolicLink()) { try { partial = fs.realpathSync(link); } catch (e) {} }
+      }
+      const result = await downloader('remove', { id });
+      if (partial) { await sleep(300); try { fs.unlinkSync(partial); } catch (e) {} }
+      return sendJson(res, 200, result);
+    }
+    if (op === 'pause' || op === 'resume') return sendJson(res, 200, await downloader(op, { id }));
     if (op === 'reveal' || op === 'open') {
       const file = await filePathFor(id);
       execFile('/usr/bin/open', op === 'reveal' ? ['-R', file] : [file]);
@@ -251,8 +333,8 @@ async function handleDownloads(req, res, url) {
     if (op === 'change-folder') {
       const dir = await chooseFolder(folderChosen() ? downloadsDir() : path.join(os.homedir(), 'Movies'));
       if (!dir) return sendJson(res, 200, { cancelled: true });
-      const moved = await setDownloadsFolder(dir);
-      return sendJson(res, 200, { dir: downloadsDir(), moved });
+      const unfinished = await setDownloadsFolder(dir);
+      return sendJson(res, 200, { dir: downloadsDir(), unfinished });
     }
     sendJson(res, 404, { error: 'unknown action' });
   } catch (err) {
@@ -326,7 +408,19 @@ async function superviseStreamServer() {
     streamServer = null;
   });
 }
+// Menu bar icon (built from scripts/status-icon.swift); quits when the helper goes away.
+const STATUS_ICON = path.join(__dirname, 'status-icon');
+let statusIcon = null;
+function startStatusIcon() {
+  if (statusIcon || !fs.existsSync(STATUS_ICON)) return;
+  statusIcon = spawn(STATUS_ICON, [], { stdio: 'ignore', env: { ...process.env, PORT: String(PORT) } });
+  statusIcon.on('exit', () => { statusIcon = null; });
+}
+process.on('exit', () => { if (statusIcon) statusIcon.kill(); });
+for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => process.exit(0));
+
 if (SERVER_KEY && STREMIO_BIN) {
+  startStatusIcon();
   setUpDownloadsFolder();
   superviseStreamServer();
   setInterval(superviseStreamServer, 3000);
@@ -346,7 +440,7 @@ function activeDownloads() {
   return downloader('getAll').then((items) => items.some((d) => d.status === 'running'), () => false);
 }
 
-server.listen(PORT, '127.0.0.1', () => console.log(`Stremio IMDb helper on http://127.0.0.1:${PORT}/`));
+server.listen(PORT, '127.0.0.1', () => console.log(`Stremio Plus helper on http://127.0.0.1:${PORT}/`));
 
 // Quit once Stremio has been closed and no download is running
 // (checked every 10s, after a 60s grace period).

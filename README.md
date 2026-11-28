@@ -1,10 +1,10 @@
-# Stremio IMDb Ratings: rating badges and sort by IMDb in Stremio Discover (macOS)
+# Stremio Plus: IMDb ratings, downloads and better source lists for Stremio (macOS)
 
 **See the IMDb rating on every poster in Stremio, sort any catalog or genre by rating in one click, and download videos with a built-in download manager.** A free mod for the Stremio 5 desktop app on macOS.
 
 ![platform](https://img.shields.io/badge/platform-macOS-lightgrey) ![stremio](https://img.shields.io/badge/Stremio-5.x-7b5bf5) ![license](https://img.shields.io/badge/license-MIT-green)
 
-![Stremio IMDb Ratings demo: IMDb badges appear on every poster in Stremio Discover, then one click sorts by IMDb rating](docs/images/demo.gif)
+![Stremio Plus demo: IMDb badges appear on every poster in Stremio Discover, then one click sorts by IMDb rating](docs/images/demo.gif)
 
 ▶️ [Watch the full-quality video (MP4, 13 s)](docs/media/stremio-imdb-demo.mp4)
 
@@ -16,10 +16,13 @@
 - **★ IMDb rating on every poster:** Board (home), Discover, Library and Search, for movies and series.
 - **★ Sort by IMDb** button next to Discover's filters, highest rated first. Click again for Stremio's normal order.
 - **Download straight from the sources list.** Each source on a movie or episode page gets a download button next to its play button, so you don't have to start playing first. The list also shows seeders, size and source with clean icons, and a **Sort by** dropdown at the top: tick most seeders, best quality, largest or smallest first, or combine them (for example best quality, then smallest).
+- **Filter the sources list.** A search box and one-click chips (4K, 1080p, 720p, HDR, Dolby Vision, HEVC and the languages on offer) narrow the list down. Your chips are remembered.
+- **Hide watched titles in Discover.** One button cycles between All titles, Hiding watched and Only watched.
+- **Menu bar icon.** While you watch or download, a small icon in the menu bar shows play, pause or a buffering spinner, with a progress ring for downloads. Click it for the download list. It disappears when nothing is happening.
 - **Download button in the player.** One click in the player's bottom bar starts the download, with no browser tab, and a progress ring shows how far it is. Click it again to jump to that download. Stremio's own **Download video** menu item does the same.
-- **Downloads manager inside Stremio.** A ⬇ button in the top bar of every tab (animated while something downloads) opens your downloads with progress, speed and time left, plus pause, resume, cancel, Play and Show in Finder. **Downloads keep going after you close Stremio.** The first time you download, you choose where files are saved; change it any time with **Change**.
+- **Downloads manager inside Stremio.** A ⬇ button in the top bar of every tab (animated while something downloads) opens your downloads with progress, speed and time left, plus pause, resume, cancel, Play and Show in Finder. **Downloads keep going after you close Stremio.** The first time you download, you choose where files are saved; change it any time with **Change** (new downloads go to the new folder; ones in progress finish where they started).
 - **Works from the normal Stremio icon.** After setup, open Stremio as usual (Dock, Launchpad, Spotlight) and the mod loads by itself.
-- **You can tell it's modded.** While the mod is installed, Stremio shows the Stremio IMDb icon (Stremio's icon with an IMDb badge) in the Dock and Finder.
+- **You can tell it's modded.** While the mod is installed, Stremio shows the Stremio Plus icon (Stremio's icon with a plus badge) in the Dock and Finder.
 - **Safe and easy to undo.** Stremio's code and signature are never modified (the icon is a standard Finder custom icon), and ratings come from data Stremio already loads. No API keys, no accounts, nothing sent anywhere.
 
 ## Install
@@ -28,9 +31,9 @@ You need **Stremio 5** for macOS in your Applications folder ([download Stremio]
 
 ### Option 1: Download the DMG (easiest)
 
-1. Download **Stremio-IMDb.dmg** from the [latest release](https://github.com/IamAliSufyan/stremio-imdb-ratings/releases/latest).
-2. Open it and drag **Stremio IMDb** into **Applications**.
-3. Open **Stremio IMDb** from Applications **once**. macOS may block it the first time because it isn't notarized by Apple. If it does, right-click the app and choose **Open**, or go to **System Settings → Privacy & Security → Open Anyway**.
+1. Download **Stremio-Plus.dmg** from the [latest release](https://github.com/IamAliSufyan/stremio-imdb-ratings/releases/latest).
+2. Open it and drag **Stremio Plus** into **Applications**.
+3. Open **Stremio Plus** from Applications **once**. macOS may block it the first time because it isn't notarized by Apple. If it does, right-click the app and choose **Open**, or go to **System Settings → Privacy & Security → Open Anyway**.
 
 If Stremio isn't installed (or is older than version 5), the app shows a **Download Stremio** button that opens the official download page.
 
@@ -44,11 +47,11 @@ cd stremio-imdb-ratings
 ./install.sh
 ```
 
-This builds **Stremio IMDb.app**, puts it in Applications and sets everything up. It also creates the DMG in `build/Stremio-IMDb.dmg`.
+This builds **Stremio Plus.app**, puts it in Applications and sets everything up. It also creates the DMG in `build/Stremio-Plus.dmg`.
 
 ### After installing
 
-After the first launch you don't need the Stremio IMDb icon any more: **open Stremio the way you always do and the mod loads automatically.** Sign in once, as described in the note at the top.
+After the first launch you don't need the Stremio Plus icon any more: **open Stremio the way you always do and the mod loads automatically.** Sign in once, as described in the note at the top.
 
 ## How to use it
 
@@ -93,7 +96,7 @@ If you installed from the terminal:
 ./install.sh --uninstall
 ```
 
-If you installed from the DMG, drag **Stremio IMDb** from Applications to the Trash. Within a second, the background helper puts Stremio's original icon back and stops itself. To also remove its small login item:
+If you installed from the DMG, drag **Stremio Plus** from Applications to the Trash. Within a second, the background helper puts Stremio's original icon back and stops itself. To also remove its small login item:
 
 ```bash
 launchctl bootout gui/$(id -u)/io.github.iamalisufyan.stremio-imdb-ratings.watcher; rm ~/Library/LaunchAgents/io.github.iamalisufyan.stremio-imdb-ratings.watcher.plist
@@ -103,7 +106,7 @@ Uninstalling also puts Stremio's original icon back. Stremio's code was never mo
 
 ## Troubleshooting
 
-- **No badges:** quit Stremio and open **Stremio IMDb** from Applications once. If Stremio was already open, it restarts it with the mod.
+- **No badges:** quit Stremio and open **Stremio Plus** from Applications once. If Stremio was already open, it restarts it with the mod.
 - **Logged out:** this is expected the first time. Use the **Sign in** button.
 - **Helper log:** `~/Library/Logs/StremioIMDb.log` (streaming server: `~/Library/Logs/StremioIMDb-server.log`)
 - **"Downloads aren't available right now":** quit Stremio and open it again, so it starts with the mod's streaming server.
@@ -122,12 +125,13 @@ Stremio 5 for macOS is a native shell that shows the official web UI from `web.s
 - `server.js` is a tiny local helper on `127.0.0.1:11480`. It serves the official web UI unchanged, plus two scripts:
   - `mod.js` is added to the page and draws the badges and the sort button. Sorting uses CSS `order`, so Stremio's own React DOM is not rearranged.
   - `worker-hook.js` is added to the start of Stremio's `worker.js`. It reads `imdbRating` from the catalog responses Stremio already fetches and passes it to the page with a `BroadcastChannel`.
-- The **Stremio IMDb** app (an AppleScript launcher built by `build.sh` from `scripts/launcher.applescript`) checks that Stremio 5 is installed, starts the helper with Stremio's own Node.js, and opens Stremio with `--webui-url=http://127.0.0.1:11480/`.
+- The **Stremio Plus** app (an AppleScript launcher built by `build.sh` from `scripts/launcher.applescript`) checks that Stremio 5 is installed, starts the helper with Stremio's own Node.js, and opens Stremio with `--webui-url=http://127.0.0.1:11480/`.
 - A LaunchAgent (`scripts/watcher.sh`) checks once a second whether Stremio is running without the mod and, if so, reopens it with the mod. It isn't installed when the app runs straight from the DMG.
 - **Downloads:** Stremio's streaming server (`server.js` inside Stremio, which has a built-in download manager) is started by the helper instead of by Stremio, and Stremio is opened with `--server-url` pointing at it. So the server, and your downloads, keep running after Stremio closes. `downloads.js` adds the player button and the Downloads panel. `worker-hook.js` passes it the download link Stremio computes for the stream playing now, so every stream type Stremio can download works.
+- **Menu bar icon:** a tiny native app (`scripts/status-icon.swift`, built into the helper folder) that the helper starts and stops. The page tells the helper what the player is doing once a second; the icon reads that and the download progress from the helper. macOS only lets an app change its own Dock icon, which is why it lives in the menu bar.
 - The helper shuts itself down about a minute after Stremio is closed, once no download is running.
-- **Download folder:** the streaming server saves into one folder, which the helper points at the folder you chose. If you change it while downloads are unfinished, they're paused for a moment, moved to the new folder, and carry on there. Finished files stay where they are.
-- `scripts/stremio-icon.sh` sets the Stremio IMDb icon on Stremio as a Finder custom icon (the same as pasting one in **Get Info**). It leaves a custom icon you set yourself alone, and it runs again after Stremio updates, since an update resets the icon.
+- **Download folder:** the streaming server saves into one folder, which the helper points at the folder you chose. If you change it, only new downloads go to the new folder: downloads in progress finish in the old one (the helper leaves a hidden link to each in the new folder, because the server only knows one folder, and removes it when the download finishes). Finished files stay where they are.
+- `scripts/stremio-icon.sh` sets the Stremio Plus icon on Stremio as a Finder custom icon (the same as pasting one in **Get Info**). It leaves a custom icon you set yourself alone, and it runs again after Stremio updates, since an update resets the icon.
 - The app icon is generated at build time from your installed Stremio icon (`scripts/make-icon.swift`). No Stremio artwork is stored in this repo.
 
 ## Privacy and security
@@ -140,12 +144,12 @@ Stremio 5 for macOS is a native shell that shows the official web UI from `web.s
 
 ## Screenshots and demo video
 
-- `demo/capture.mjs` takes the screenshots from the real Stremio web UI with headless Chrome (run `node demo/capture.mjs` while Stremio IMDb is open).
+- `demo/capture.mjs` takes the screenshots from the real Stremio web UI with headless Chrome (run `node demo/capture.mjs` while Stremio Plus is open).
 - `demo/make-video.mjs` builds the demo video's scene from those screenshots. The video is a [HyperFrames](https://hyperframes.heygen.com) project in `demo/video`.
 
 ## Disclaimer
 
-Not affiliated with, endorsed by, or connected to Stremio or IMDb. "Stremio" and "IMDb" are trademarks of their respective owners. This project doesn't provide, host, find or link to any media content. It only makes Stremio's own download feature easier to use. Movie posters in the screenshots and demo video belong to their respective owners and appear only to show how the Stremio interface looks.
+Stremio Plus is an unofficial, community-made mod. Not affiliated with, endorsed by, or connected to Stremio or IMDb. "Stremio" and "IMDb" are trademarks of their respective owners. This project doesn't provide, host, find or link to any media content. It only makes Stremio's own download feature easier to use. Movie posters in the screenshots and demo video belong to their respective owners and appear only to show how the Stremio interface looks.
 
 **Download only content you have the right to download.** You're responsible for following the copyright law where you live. Torrent sources also upload to other people while they stream or download.
 
@@ -155,4 +159,4 @@ Not affiliated with, endorsed by, or connected to Stremio or IMDb. "Stremio" and
 
 ---
 
-**Keywords:** Stremio IMDb ratings, Stremio sort by rating, Stremio Discover mod, Stremio macOS, Stremio 5 plugin, Stremio userscript, IMDb rating overlay, top rated movies Stremio, Stremio poster ratings, Cinemeta imdbRating
+**Keywords:** Stremio Plus, Stremio IMDb ratings, Stremio sort by rating, Stremio Discover mod, Stremio macOS, Stremio 5 plugin, Stremio userscript, IMDb rating overlay, top rated movies Stremio, Stremio poster ratings, Cinemeta imdbRating

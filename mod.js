@@ -39,11 +39,34 @@
     '  border-radius: 3rem; cursor: pointer; user-select: none; white-space: nowrap; font-weight: 500;',
     '  color: rgba(255,255,255,.9); background: rgba(255,255,255,.05); border: 2px solid transparent; }',
     '.imdbmod-sort:hover, .imdbmod-sort:focus { background: rgba(255,255,255,.12); outline: none; }',
-    '.imdbmod-sort.on { background: #f5c518; color: #000; }'
+    '.imdbmod-sort.on { background: #f5c518; color: #000; }',
+    '.imdbmod-watched svg { width: 1.2rem; height: 1.2rem; flex: none; }',
+    '.imdbmod-watched.on { background: var(--accent-color, #7b5bf5); color: #fff; }'
   ].join('\n');
   document.documentElement.appendChild(style);
 
   function isDiscover() { return /^#\/discover/.test(location.hash); }
+
+  // Hide watched: All titles → Hiding watched → Only watched (Discover only).
+  var WATCHED_KEY = 'imdbmod.watchedFilter';
+  var WATCHED_MODES = {
+    all: { label: 'All titles', next: 'hide', tip: 'Showing watched and unwatched titles. Click to hide watched ones.' },
+    hide: { label: 'Hiding watched', next: 'only', tip: 'Watched titles are hidden. Click to show only watched ones.' },
+    only: { label: 'Only watched', next: 'all', tip: 'Showing only watched titles. Click to show everything.' },
+  };
+  var watchedMode = WATCHED_MODES[localStorage.getItem(WATCHED_KEY)] ? localStorage.getItem(WATCHED_KEY) : 'all';
+  var EYE = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+    '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+  var EYE_OFF = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+    '<path d="M10.7 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-2.2 3.1M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2M2 2l20 20"/></svg>';
+  var CHECK_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
+
+  function renderWatchedButton(button) {
+    var m = WATCHED_MODES[watchedMode];
+    button.innerHTML = (watchedMode === 'hide' ? EYE_OFF : watchedMode === 'only' ? CHECK_ICON : EYE) + '<span>' + m.label + '</span>';
+    button.title = m.tip;
+    button.classList.toggle('on', watchedMode !== 'all');
+  }
 
   function renderButton(button) {
     button.textContent = sortOn ? '★ Sorted by IMDb' : '★ Sort by IMDb';
@@ -67,6 +90,32 @@
     });
     renderButton(button);
     bar.appendChild(button);
+
+    var watched = document.createElement('div');
+    watched.className = 'imdbmod-sort imdbmod-watched';
+    watched.tabIndex = 0;
+    watched.setAttribute('role', 'button');
+    watched.addEventListener('click', function () {
+      watchedMode = WATCHED_MODES[watchedMode].next;
+      localStorage.setItem(WATCHED_KEY, watchedMode);
+      renderWatchedButton(watched);
+      apply();
+    });
+    watched.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); watched.click(); } });
+    renderWatchedButton(watched);
+    bar.appendChild(watched);
+  }
+
+  // When the filter hides most of a page, ask Stremio for the next one (it loads
+  // more when the list is scrolled to the end, which can't happen if it's short).
+  var lastLoadMore = 0;
+  function loadMoreIfShort() {
+    var scroller = document.querySelector('[class*="discover-content"] [class*="meta-items-container"]');
+    if (!scroller || watchedMode === 'all' || Date.now() - lastLoadMore < 1500) return;
+    if (scroller.scrollHeight - scroller.clientHeight > 400) return;   // Stremio's own threshold
+    if (scroller.querySelectorAll('a[href^="#/detail/"]').length > 600) return;   // don't page through a whole catalog
+    lastLoadMore = Date.now();
+    scroller.dispatchEvent(new Event('scroll'));
   }
 
   // Badges show on every poster grid (Board, Discover, Library, Search);
@@ -98,7 +147,14 @@
       var sortable = sortOn && link.closest('[class*="discover-content"]');
       var order = sortable ? (rating > 0 ? String(-Math.round(rating * 10)) : '1') : '';
       if (item.style.order !== order) item.style.order = order;
+
+      // Stremio marks watched titles with a check layer on the poster.
+      var filterable = watchedMode !== 'all' && link.closest('[class*="discover-content"]');
+      var isWatched = !!link.querySelector('[class*="watched-icon-layer"]');
+      var hide = filterable && (watchedMode === 'hide' ? isWatched : !isWatched) ? 'none' : '';
+      if (item.style.display !== hide) item.style.display = hide;
     });
+    if (isDiscover()) loadMoreIfShort();
   }
 
   var scheduled = false;
@@ -123,9 +179,9 @@
     overlay.className = 'imdbmod-overlay';
     overlay.innerHTML =
       '<div class="imdbmod-dialog" role="dialog" aria-modal="true" aria-labelledby="imdbmod-title">' +
-      '<div class="imdbmod-dialog-badge">IMDb</div>' +
+      '<div class="imdbmod-dialog-badge">Stremio Plus</div>' +
       '<h2 id="imdbmod-title">Please sign in to Stremio</h2>' +
-      '<p>Stremio IMDb opens Stremio from a separate local address, so your existing Stremio login ' +
+      '<p>Stremio Plus opens Stremio from a separate local address, so your existing Stremio login ' +
       "couldn't be carried over.</p>" +
       '<p>Sign in once to get your library, addons and watch progress back. You only need to do this one time.</p>' +
       '<div class="imdbmod-dialog-actions">' +

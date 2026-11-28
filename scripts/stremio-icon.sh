@@ -1,9 +1,9 @@
 #!/bin/bash
-# Shows the Stremio IMDb icon on Stremio itself, so it's clear the modded
+# Shows the Stremio Plus icon on Stremio itself, so it's clear the modded
 # Stremio is running. Uses a Finder custom icon (like pasting one in Get Info):
 # Stremio's own files and signature are left untouched. Stremio updates remove
 # the custom icon; the launcher sets it again on the next start.
-# Usage: stremio-icon.sh set <Stremio.app> <Stremio IMDb.app>
+# Usage: stremio-icon.sh set <Stremio.app> <Stremio Plus.app>
 #        stremio-icon.sh remove [Stremio.app]
 MARK="io.github.iamalisufyan.stremio-imdb-ratings.icon"
 
@@ -36,6 +36,6 @@ case "${1:-}" in
       fi
     done
     ;;
-  *) echo "usage: stremio-icon.sh set <Stremio.app> <Stremio IMDb.app> | remove [Stremio.app]" >&2; exit 1 ;;
+  *) echo "usage: stremio-icon.sh set <Stremio.app> <Stremio Plus.app> | remove [Stremio.app]" >&2; exit 1 ;;
 esac
 exit 0

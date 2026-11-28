@@ -1,16 +1,17 @@
 #!/bin/bash
-# Builds "Stremio IMDb.app" and installs it into /Applications.
+# Builds "Stremio Plus.app" and installs it into /Applications.
 # Run with --uninstall to remove it.
 set -euo pipefail
 cd "$(dirname "$0")"
 
-APP_NAME="Stremio IMDb.app"
+APP_NAME="Stremio Plus.app"
+OLD_APP_NAME="Stremio IMDb.app"   # the app's name before 1.5.0
 
 stop_helper() { pkill -f "helper/server.js --exit-with-stremio" 2>/dev/null || true; pkill -f "StremioIMDb/server.js" 2>/dev/null || true; }
 
 # Remove files from older versions of this project.
 cleanup_old() {
-  rm -rf "$HOME/Applications/$APP_NAME"
+  rm -rf "$HOME/Applications/$APP_NAME" "$HOME/Applications/$OLD_APP_NAME" "/Applications/$OLD_APP_NAME"
   local old="$HOME/Library/Application Support/StremioIMDb"   # now also holds the server key: remove only old helper files
   rm -f "$old/server.js" "$old/mod.js" "$old/worker-hook.js"
 }
@@ -26,7 +27,7 @@ if [[ "${1:-}" == "--uninstall" ]]; then
   DL="$HOME/Library/Application Support/stremio-server/downloads"
   if [[ -L "$DL" ]]; then rm "$DL"; mkdir -p "$DL"; fi
   echo "Downloaded videos were kept in the folder you chose for them."
-  echo "Removed Stremio IMDb."
+  echo "Removed Stremio Plus."
   exit 0
 fi
 

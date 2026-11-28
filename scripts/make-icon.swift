@@ -2,8 +2,8 @@
 // --rounded draws the icon on the standard macOS icon shape with transparent
 // margins, for use as a custom Finder/Dock icon (which macOS doesn't mask).
 // Makes a full-bleed icon from Stremio's app icon (so macOS 26+ applies its own
-// rounded mask instead of placing the icon on a light plate) and adds a yellow
-// IMDb badge at the bottom-right.
+// rounded mask instead of placing the icon on a light plate) and adds a round
+// "plus" badge at the bottom-right.
 import AppKit
 
 let args = CommandLine.arguments
@@ -54,25 +54,59 @@ func render(_ size: Int) -> Data {
         NSGradient(starting: bottomColor, ending: topColor)!.draw(in: full, angle: 90)
         sourceImage.draw(in: full, from: crop, operation: .sourceOver, fraction: 1)
 
-        // Badge: IMDb yellow, rounded, bottom-right, kept inside the system's rounded mask.
-        let badge = NSRect(x: s * 0.496, y: s * 0.12, width: s * 0.384, height: s * 0.192)
-        let path = NSBezierPath(roundedRect: badge, xRadius: s * 0.036, yRadius: s * 0.036)
+        // Badge: a round "plus" coin at the bottom-right, kept inside the system's rounded mask.
+        let d = s * 0.34
+        let coin = NSRect(x: s * 0.585, y: s * 0.085, width: d, height: d)
+        let circle = NSBezierPath(ovalIn: coin)
         let shadow = NSShadow()
-        shadow.shadowColor = NSColor.black.withAlphaComponent(0.45)
-        shadow.shadowBlurRadius = s * 0.016
-        shadow.shadowOffset = NSSize(width: 0, height: -s * 0.0064)
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.5)
+        shadow.shadowBlurRadius = s * 0.03
+        shadow.shadowOffset = NSSize(width: 0, height: -s * 0.012)
+        NSGraphicsContext.saveGraphicsState()
         shadow.set()
-        NSColor(red: 0xF5 / 255.0, green: 0xC5 / 255.0, blue: 0x18 / 255.0, alpha: 1).setFill()
-        path.fill()
-        NSShadow().set()
-        NSColor.black.withAlphaComponent(0.85).setStroke()
-        path.lineWidth = max(1, s * 0.0096)
-        path.stroke()
+        NSColor.white.setFill()
+        circle.fill()
+        NSGraphicsContext.restoreGraphicsState()
+        // Warm gradient (contrasts with Stremio's purple), then a soft gloss on top.
+        let warm = NSGradient(colors: [NSColor(red: 1.0, green: 0.30, blue: 0.45, alpha: 1),
+                                       NSColor(red: 1.0, green: 0.55, blue: 0.20, alpha: 1),
+                                       NSColor(red: 1.0, green: 0.80, blue: 0.25, alpha: 1)])!
+        warm.draw(in: circle, angle: 60)
+        NSGraphicsContext.saveGraphicsState()
+        circle.addClip()
+        let gloss = NSBezierPath(ovalIn: NSRect(x: coin.minX - d * 0.15, y: coin.midY + d * 0.02, width: d * 1.3, height: d * 0.75))
+        NSGradient(starting: NSColor.white.withAlphaComponent(0.38), ending: NSColor.white.withAlphaComponent(0))!.draw(in: gloss, angle: -90)
+        NSGraphicsContext.restoreGraphicsState()
+        NSColor.white.withAlphaComponent(0.9).setStroke()
+        circle.lineWidth = max(1, s * 0.012)
+        circle.stroke()
 
-        let font = NSFont.systemFont(ofSize: s * 0.116, weight: .black)
-        let text = NSAttributedString(string: "IMDb", attributes: [.font: font, .foregroundColor: NSColor.black])
-        let t = text.size()
-        text.draw(at: NSPoint(x: badge.midX - t.width / 2, y: badge.midY - t.height / 2))
+        // The plus: thick arms with rounded ends, white with a faint shadow.
+        let c = NSPoint(x: coin.midX, y: coin.midY)
+        let arm = d * 0.30, thick = d * 0.17
+        let plus = NSBezierPath()
+        plus.append(NSBezierPath(roundedRect: NSRect(x: c.x - arm, y: c.y - thick / 2, width: arm * 2, height: thick), xRadius: thick / 2, yRadius: thick / 2))
+        plus.append(NSBezierPath(roundedRect: NSRect(x: c.x - thick / 2, y: c.y - arm, width: thick, height: arm * 2), xRadius: thick / 2, yRadius: thick / 2))
+        NSGraphicsContext.saveGraphicsState()
+        let ps = NSShadow()
+        ps.shadowColor = NSColor(red: 0.55, green: 0.10, blue: 0.15, alpha: 0.45)
+        ps.shadowBlurRadius = s * 0.008
+        ps.shadowOffset = NSSize(width: 0, height: -s * 0.005)
+        ps.set()
+        NSColor.white.setFill()
+        plus.fill()
+        NSGraphicsContext.restoreGraphicsState()
+
+        // A small four-point sparkle at the top-right of the plus.
+        let sp = NSPoint(x: c.x + arm * 0.82, y: c.y + arm * 0.82), r = d * 0.1, w = r * 0.28
+        let star = NSBezierPath()
+        star.move(to: NSPoint(x: sp.x, y: sp.y + r))
+        star.curve(to: NSPoint(x: sp.x + r, y: sp.y), controlPoint1: NSPoint(x: sp.x + w, y: sp.y + w), controlPoint2: NSPoint(x: sp.x + w, y: sp.y + w))
+        star.curve(to: NSPoint(x: sp.x, y: sp.y - r), controlPoint1: NSPoint(x: sp.x + w, y: sp.y - w), controlPoint2: NSPoint(x: sp.x + w, y: sp.y - w))
+        star.curve(to: NSPoint(x: sp.x - r, y: sp.y), controlPoint1: NSPoint(x: sp.x - w, y: sp.y - w), controlPoint2: NSPoint(x: sp.x - w, y: sp.y - w))
+        star.curve(to: NSPoint(x: sp.x, y: sp.y + r), controlPoint1: NSPoint(x: sp.x - w, y: sp.y + w), controlPoint2: NSPoint(x: sp.x - w, y: sp.y + w))
+        NSColor.white.setFill()
+        star.fill()
     }
     guard rounded else { return rep.representation(using: .png, properties: [:])! }
     // Standard macOS icon grid: an 824/1024 rounded square, centred.

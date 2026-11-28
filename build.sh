@@ -1,12 +1,12 @@
 #!/bin/bash
-# Builds build/Stremio IMDb.app and build/Stremio-IMDb.dmg.
+# Builds build/Stremio Plus.app and build/Stremio-Plus.dmg.
 # The app icon is made from the Stremio app installed on this Mac (Stremio's
-# icon + an IMDb badge), so Stremio must be installed to build with the icon.
+# icon + a plus badge), so Stremio must be installed to build with the icon.
 set -euo pipefail
 cd "$(dirname "$0")"
 
-NAME="Stremio IMDb"
-VERSION="1.4.1"
+NAME="Stremio Plus"
+VERSION="1.5.0"
 BUNDLE_ID="io.github.iamalisufyan.stremio-imdb-ratings"
 
 # Find Stremio's icon file (its name differs between Stremio versions).
@@ -35,6 +35,13 @@ mkdir -p "$APP/Contents/Resources/helper"
 cp server.js mod.js downloads.js worker-hook.js "$APP/Contents/Resources/helper/"
 cp scripts/watcher.sh scripts/install-watcher.sh scripts/stremio-icon.sh "$APP/Contents/Resources/"
 chmod +x "$APP/Contents/Resources/"*.sh
+
+# Menu bar icon (Apple Silicon + Intel)
+for arch in arm64 x86_64; do
+  swiftc -O -target "$arch-apple-macos11" scripts/status-icon.swift -o "build/status-icon-$arch"
+done
+lipo -create build/status-icon-arm64 build/status-icon-x86_64 -output "$APP/Contents/Resources/helper/status-icon"
+rm -f build/status-icon-arm64 build/status-icon-x86_64
 
 # 3. Icon: Stremio icon + IMDb badge
 if [[ -n "$STREMIO_ICNS" && -f "$STREMIO_ICNS" ]]; then
@@ -67,8 +74,8 @@ STAGE="build/dmg"
 mkdir -p "$STAGE"
 cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
-hdiutil create -quiet -volname "$NAME" -srcfolder "$STAGE" -ov -format UDZO "build/Stremio-IMDb.dmg"
+hdiutil create -quiet -volname "$NAME" -srcfolder "$STAGE" -ov -format UDZO "build/Stremio-Plus.dmg"
 rm -rf "$STAGE"
 
 echo "Built: $APP"
-echo "Built: build/Stremio-IMDb.dmg"
+echo "Built: build/Stremio-Plus.dmg"
