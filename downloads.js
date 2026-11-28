@@ -255,6 +255,111 @@
     });
   }
 
+  // ---- Sort the source list ----------------------------------------------------
+  // A dropdown in the list's header, like Stremio's own addon picker. Rows are
+  // reordered with CSS `order` inside each addon group, so Stremio's list itself
+  // is left alone.
+
+  var SORT_KEY = 'imdbmod.sourceSort';
+  var SORTS = [
+    { id: 'default', label: 'Default order' },
+    { id: 'seeders', label: 'Most seeders' },
+    { id: 'quality', label: 'Best quality' },
+    { id: 'size-desc', label: 'Largest first' },
+    { id: 'size-asc', label: 'Smallest first' },
+  ];
+  var sortBy = localStorage.getItem(SORT_KEY) || 'default';
+  if (!SORTS.some(function (o) { return o.id === sortBy; })) sortBy = 'default';
+  var CARET = '<svg viewBox="0 0 512 512" aria-hidden="true"><path fill="currentColor" d="m91.7 213.8 145.4 169.6a25 25 0 0 0 37.8 0l145.4-169.6A25 25 0 0 0 401.4 172H110.6a25 25 0 0 0-18.9 41.8"/></svg>';
+
+  function rowFacts(row) {
+    var desc = row.querySelector('[class*="description-"]:not(.imdbmod-sr-desc)');
+    var name = row.querySelector('[class*="name-"]');
+    var text = (name ? name.textContent : '') + '\n' + (desc ? desc.textContent : '');
+    var seeds = text.match(/(?:👤|👥)\s*(\d+)/) || text.match(/seed(?:er)?s?\W{0,3}(\d+)/i);
+    var size = text.match(/(?:💾|📦)\s*([\d.,]+)\s*(TB|GB|MB)/i) || text.match(/([\d.]+)\s*(TB|GB|MB)\b/i);
+    var q = /2160p|\b4k\b|\buhd\b/i.test(text) ? 4 : /1080p/i.test(text) ? 3 : /720p/i.test(text) ? 2 : /480p|\bsd\b/i.test(text) ? 1 : 0;
+    return {
+      seeders: seeds ? +seeds[1] : -1,
+      size: size ? parseFloat(size[1].replace(',', '.')) * ({ TB: 1024, GB: 1, MB: 1 / 1024 })[size[2].toUpperCase()] : -1,
+      quality: q,
+    };
+  }
+
+  function applySort() {
+    document.querySelectorAll('[class*="streams-"] section').forEach(function (group) {
+      var rows = Array.prototype.filter.call(group.children, function (el) { return el.matches('a[class*="stream-"]'); });
+      if (sortBy === 'default') { rows.forEach(function (r) { r.style.order = ''; }); return; }
+      var list = rows.map(function (r, i) { return { row: r, i: i, f: rowFacts(r) }; });
+      list.sort(function (a, b) {
+        var x = a.f, y = b.f, d = 0;
+        if (sortBy === 'seeders') d = y.seeders - x.seeders;
+        else if (sortBy === 'size-desc') d = y.size - x.size;
+        else if (sortBy === 'size-asc') d = (x.size < 0 ? 1e9 : x.size) - (y.size < 0 ? 1e9 : y.size);
+        else if (sortBy === 'quality') d = (y.quality - x.quality) || (y.seeders - x.seeders);
+        return d || a.i - b.i;                     // ties keep the addon's order
+      });
+      list.forEach(function (item, n) { if (item.row.style.order !== String(n + 1)) item.row.style.order = String(n + 1); });
+    });
+  }
+
+  function addSortMenu() {
+    document.querySelectorAll('[class*="loading-line-"]').forEach(function (line) {
+      var panel = line.closest('[class*="streams-"]');
+      if (!panel) return;
+      var many = panel.querySelectorAll('a[class*="stream-"]').length > 1;
+      var menu = panel.querySelector('.imdbmod-srcsort');
+      if (!many) { if (menu) menu.remove(); return; }
+      if (menu && menu.nextElementSibling === line) return;
+      if (menu) menu.remove();
+      menu = document.createElement('div');
+      menu.className = 'imdbmod-srcsort';
+      menu.addEventListener('click', onSortClick);
+      menu.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') { menu.classList.remove('imdbmod-open'); return renderSortMenu(menu); }
+        if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('[data-sort], .imdbmod-srcsort-button')) { e.preventDefault(); onSortClick(e); }
+      });
+      line.parentNode.insertBefore(menu, line);
+      renderSortMenu(menu);
+    });
+    applySort();
+  }
+
+  function renderSortMenu(menu) {
+    var current = SORTS.filter(function (o) { return o.id === sortBy; })[0];
+    var open = menu.classList.contains('imdbmod-open');
+    menu.innerHTML = '<div class="imdbmod-srcsort-button" role="button" tabindex="0" aria-haspopup="listbox" aria-expanded="' + open + '">' +
+      '<span class="imdbmod-srcsort-text">Sort by: ' + esc(current.label) + '</span>' + CARET + '</div>' +
+      '<div class="imdbmod-srcsort-list" role="listbox">' + SORTS.map(function (o) {
+        return '<div class="imdbmod-srcsort-option" role="option" tabindex="0" data-sort="' + o.id + '" aria-selected="' + (o.id === sortBy) + '">' +
+          '<span>' + esc(o.label) + '</span>' + (o.id === sortBy ? '<i></i>' : '') + '</div>';
+      }).join('') + '</div>';
+  }
+
+  function onSortClick(event) {
+    var menu = event.currentTarget;
+    var option = event.target.closest('[data-sort]');
+    if (option) {
+      sortBy = option.getAttribute('data-sort');
+      try { localStorage.setItem(SORT_KEY, sortBy); } catch (e) {}
+      menu.classList.remove('imdbmod-open');
+      document.querySelectorAll('.imdbmod-srcsort').forEach(function (m) { if (m !== menu) renderSortMenu(m); });
+      applySort();
+    } else if (event.target.closest('.imdbmod-srcsort-button')) {
+      menu.classList.toggle('imdbmod-open');
+    }
+    renderSortMenu(menu);
+    if (menu.classList.contains('imdbmod-open')) {
+      var sel = menu.querySelector('[aria-selected="true"]');
+      if (sel) sel.focus({ preventScroll: true });
+    }
+  }
+
+  document.addEventListener('mousedown', function (e) {
+    var menu = document.querySelector('.imdbmod-srcsort.imdbmod-open');
+    if (menu && !menu.contains(e.target)) { menu.classList.remove('imdbmod-open'); renderSortMenu(menu); }
+  }, true);
+
   function onSourceButton(event) {
     // Don't let the row open the player.
     event.preventDefault();
@@ -559,6 +664,21 @@
     '.imdbmod-sr-desc { margin-top: .35rem; font-size: .9rem; line-height: 1.45; color: var(--foreground-color-secondary, #cac4d0); overflow-wrap: anywhere; }',
     '.imdbmod-sr-chips { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1rem; margin-top: .3rem; }',
     '.imdbmod-sr-chip { display: inline-flex; align-items: center; gap: .35rem; white-space: nowrap; color: var(--foreground-color-primary, #fff); opacity: .85; }',
+    // Sort dropdown: same look as Stremio's addon picker in this list.
+    '.imdbmod-srcsort { position: relative; z-index: 20; overflow: visible !important; margin-top: .5rem; border-radius: 2.5rem; background-color: var(--surface-background-color, rgba(255,255,255,.05)); color: var(--foreground-color-primary, #fff); }',
+    '.imdbmod-srcsort-button { display: flex; align-items: center; justify-content: space-between; gap: .5rem; height: 3rem; padding: 0 1.125rem; border-radius: 2.5rem;',
+    '  font-size: .875rem; font-weight: 600; cursor: pointer; outline: none; transition: background-color .15s cubic-bezier(.2,.7,.2,1); }',
+    '.imdbmod-srcsort-button:hover, .imdbmod-srcsort-button:focus-visible { background-color: color-mix(in srgb, var(--foreground-color-primary, #fff) 10%, transparent); }',
+    '.imdbmod-srcsort-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+    '.imdbmod-srcsort-button svg { width: 1rem; height: 1rem; flex: none; transition: transform .15s; }',
+    '.imdbmod-srcsort.imdbmod-open .imdbmod-srcsort-button svg { transform: rotate(180deg); }',
+    '.imdbmod-srcsort-list { display: none; position: absolute; left: 0; top: 100%; width: 100%; z-index: 10; overflow: auto; max-height: 21rem;',
+    '  background: var(--modal-background-color, #0f0d20); border-radius: var(--border-radius, .75rem); box-shadow: var(--outer-glow, 0 0 15px rgba(123,91,245,.37)); }',
+    '.imdbmod-srcsort.imdbmod-open .imdbmod-srcsort-list { display: block; }',
+    '.imdbmod-srcsort-option { display: flex; align-items: center; height: 3rem; padding: 1rem; font-size: var(--font-size-normal, 1rem); cursor: pointer; outline: none; }',
+    '.imdbmod-srcsort-option span { flex: 1; }',
+    '.imdbmod-srcsort-option i { flex: none; width: .5rem; height: .5rem; margin-left: 1rem; border-radius: 100%; background-color: var(--action-background-color, #22b365); }',
+    '.imdbmod-srcsort-option:hover, .imdbmod-srcsort-option:focus-visible { background-color: var(--surface-background-color, rgba(255,255,255,.05)); }',
     '.imdbmod-sr-flags { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .6em; margin-top: .3rem; }',
     '.imdbmod-sr-chip svg { width: 1em; height: 1em; flex: none; opacity: .65; }',
     // The glyph box is exactly the size of Stremio's other player icons; while downloading,
@@ -644,7 +764,7 @@
       scheduled = false;
       addNavButtons();
       if (isPlayer()) addPlayerButton();
-      if (isDetail()) addSourceButtons();
+      if (isDetail()) { addSourceButtons(); addSortMenu(); }
     });
   }
   function start() {
@@ -652,7 +772,7 @@
       // Ignore changes inside our own panel / buttons.
       for (var i = 0; i < mutations.length; i++) {
         var t = mutations[i].target;
-        if (!(t.closest && t.closest('.imdbmod-dl-panel, .imdbmod-dl-nav, .imdbmod-dl-player, .imdbmod-dl-source, .imdbmod-sr-desc, .imdbmod-toast'))) return schedule();
+        if (!(t.closest && t.closest('.imdbmod-dl-panel, .imdbmod-dl-nav, .imdbmod-dl-player, .imdbmod-dl-source, .imdbmod-sr-desc, .imdbmod-srcsort, .imdbmod-toast'))) return schedule();
       }
     }).observe(document.body, { childList: true, subtree: true });
     window.addEventListener('hashchange', schedule);
