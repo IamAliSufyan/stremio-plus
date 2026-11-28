@@ -26,4 +26,8 @@ cleanup_old
 rm -rf "/Applications/$APP_NAME"
 cp -R "build/$APP_NAME" /Applications/
 bash scripts/install-watcher.sh "/Applications/$APP_NAME"   # opening plain Stremio also loads the mod
-echo "Installed to /Applications/$APP_NAME. Open \"Stremio IMDb\" from Applications or Launchpad."
+# Make Finder, Launchpad and Spotlight pick up the new app and its icon right away.
+touch "/Applications/$APP_NAME"
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "/Applications/$APP_NAME" 2>/dev/null || true
+echo "Installed to /Applications/$APP_NAME."
+echo "Open Stremio as usual: the mod loads automatically. Sign in once the first time."

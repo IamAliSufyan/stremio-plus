@@ -8,7 +8,21 @@ cd "$(dirname "$0")"
 NAME="Stremio IMDb"
 VERSION="1.1.0"
 BUNDLE_ID="io.github.iamalisufyan.stremio-imdb-ratings"
-STREMIO_ICNS="/Applications/Stremio.app/Contents/Resources/stremio-dock.icns"
+
+# Find Stremio's icon file (its name differs between Stremio versions).
+find_stremio_icns() {
+  local app res icon
+  for app in /Applications/Stremio.app "$HOME/Applications/Stremio.app"; do
+    res="$app/Contents/Resources"
+    [[ -d "$res" ]] || continue
+    icon=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIconFile" "$app/Contents/Info.plist" 2>/dev/null || true)
+    [[ -n "$icon" && "$icon" != *.icns ]] && icon="$icon.icns"
+    for f in "$res/$icon" "$res/AppIcon.icns" "$res/stremio-dock.icns" "$res"/*.icns; do
+      [[ -f "$f" ]] && { echo "$f"; return; }
+    done
+  done
+}
+STREMIO_ICNS="$(find_stremio_icns)"
 APP="build/$NAME.app"
 
 rm -rf build && mkdir -p build
@@ -23,14 +37,15 @@ cp scripts/watcher.sh scripts/install-watcher.sh "$APP/Contents/Resources/"
 chmod +x "$APP/Contents/Resources/watcher.sh" "$APP/Contents/Resources/install-watcher.sh"
 
 # 3. Icon: Stremio icon + IMDb badge
-if [[ -f "$STREMIO_ICNS" ]]; then
+if [[ -n "$STREMIO_ICNS" && -f "$STREMIO_ICNS" ]]; then
   swift scripts/make-icon.swift "$STREMIO_ICNS" build/AppIcon.iconset
   iconutil -c icns build/AppIcon.iconset -o "$APP/Contents/Resources/applet.icns"
   rm -rf build/AppIcon.iconset
   rm -f "$APP/Contents/Resources/Assets.car"   # otherwise the default script icon wins
   /usr/libexec/PlistBuddy -c "Delete :CFBundleIconName" "$APP/Contents/Info.plist" 2>/dev/null || true
 else
-  echo "Stremio not found in /Applications: building without the custom icon."
+  echo "WARNING: Stremio's icon wasn't found (is Stremio 5 installed in Applications?)." >&2
+  echo "         Building with the default AppleScript icon." >&2
 fi
 
 # 4. Bundle info
