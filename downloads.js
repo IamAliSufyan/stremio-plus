@@ -312,7 +312,7 @@
       desc.parentNode.insertBefore(mine, desc.nextSibling);
     }
     mine.setAttribute('data-src', text);
-    mine.title = text;
+    mine.title = "";                       // no tooltip: it would only repeat the text shown
     mine.innerHTML = text.split('\n').filter(function (l) { return l.trim(); }).map(tidyLine).join('');
     desc.setAttribute('data-imdbmod-hidden', '');
   }
