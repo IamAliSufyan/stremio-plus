@@ -9,3 +9,12 @@ These apply to everything we publish or show: the README, release notes, the web
 3. **Never add anything that finds content for people.** No bundled or recommended torrent addons, no links to torrent or piracy sites, no "best addons for free movies" text. The mod only works with what the user already set up in Stremio.
 
 Keep the legal note in the README's Disclaimer section ("Download only content you have the right to download...") whenever the README is rewritten.
+
+## Design rule: always use Stremio's own design system
+
+Everything the mod adds inside Stremio (panels, popups, dialogs, rows, buttons, menus, badges) must look like Stremio's own UI. No colours, font sizes, spacing or components of our own.
+
+1. **Reuse Stremio's real component first.** If Stremio already has the thing (a Board row, a poster tile, a modal, a dropdown, a toggle), use its own classes. Its CSS is loaded on every page but class names carry a build hash (`meta-item-container-Tj0Ib`), so read them from `document.styleSheets` at runtime (see `findStremioClasses` in features.js), never hard-code the hash.
+2. **Otherwise copy the component's exact values** from the live app (measure with `getComputedStyle`), not from memory or a guess: font size and weight, heights, padding, radius, hover and selected states.
+3. **Colours only from Stremio's live CSS variables** (`--foreground-color-primary`, `--accent-color`, `--modal-background-color`, `--surface-background-color`, `--outer-glow`, `--border-radius`, ...). The live app's names differ from Stremio's public GitHub source, so check the live page, and add the older source name only as a fallback.
+4. **Check it next to the real thing** in the browser copy (Board, Discover, title page, player) before shipping.

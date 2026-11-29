@@ -207,6 +207,71 @@
     return similarCache[route.id];
   }
 
+  // Stremio's own class names for a Board row and its posters. Its CSS is loaded on every
+  // page but the names carry a build hash (meta-item-container-Tj0Ib), so read them from
+  // the style sheets. Using them gives the row exactly the Board's look.
+  var stremioClasses = null;
+  function findStremioClasses() {
+    if (stremioClasses) return stremioClasses;
+    var selectors = [];
+    var widths = [];
+    function walk(rules, media) {
+      for (var i = 0; i < rules.length; i++) {
+        var r = rules[i];
+        if (r.selectorText) {
+          selectors.push(r.selectorText);
+          // Board: how many posters a row shows below each window width.
+          var n = media && /board-row-poster-[\w-]{5} \.meta-item-[\w-]{5}:nth-child\(n\+(\d+)\)/.exec(r.selectorText);
+          var w = n && /max-width:\s*(\d+)px/.exec(media);
+          if (w) widths.push([+w[1], +n[1] - 1]);
+        } else if (r.cssRules) walk(r.cssRules, r.conditionText || media);
+      }
+    }
+    for (var s = 0; s < document.styleSheets.length; s++) {
+      try { walk(document.styleSheets[s].cssRules, ''); } catch (e) { /* another site's sheet */ }
+    }
+    var all = selectors.join('\n');
+    var H = '([\\w-]{5})(?![\\w-])';
+    function grab(re) { return new RegExp(re).exec(all); }
+    var head = grab('\\.meta-row-container-' + H + ' \\.header-container-' + H + ' \\.title-container-' + H + ' \\.title-' + H);
+    var items = grab('\\.meta-row-container-[\\w-]{5} \\.meta-items-container-' + H + ' \\.meta-item-' + H + '\\.poster-shape-poster-' + H);
+    var item = grab('\\.meta-item-container-' + H + '\\.poster-shape-poster-' + H + ' \\.poster-container-' + H);
+    var link = grab('\\.meta-item-link-' + H);
+    var image = grab('\\.poster-image-layer-' + H + ' \\.poster-image-' + H);
+    var play = grab('\\.play-icon-layer-' + H + ' \\.play-icon-' + H);
+    var playOuter = grab('\\.play-icon-outer-' + H);
+    var playBack = grab('\\.play-icon-background-' + H);
+    var title = grab('\\.title-bar-container-' + H + ' \\.title-label-' + H);
+    if (!(head && items && item && link && image && play && playOuter && playBack && title)) return null;
+    stremioClasses = {
+      row: 'meta-row-container-' + head[1], header: 'header-container-' + head[2],
+      titleBox: 'title-container-' + head[3], title: 'title-' + head[4],
+      items: 'meta-items-container-' + items[1],
+      item: 'meta-item-' + items[2] + ' poster-shape-poster-' + items[3] + ' meta-item-container-' + item[1] + ' poster-shape-poster-' + item[2],
+      poster: 'poster-container-' + item[3], link: 'meta-item-link-' + link[1],
+      imageLayer: 'poster-image-layer-' + image[1], image: 'poster-image-' + image[2],
+      playLayer: 'play-icon-layer-' + play[1], play: 'play-icon-' + play[2],
+      playOuter: 'play-icon-outer-' + playOuter[1], playBack: 'play-icon-background-' + playBack[1],
+      titleBar: 'title-bar-container-' + title[1], titleLabel: 'title-label-' + title[2],
+      widths: widths.sort(function (a, b) { return a[0] - b[0]; }),
+    };
+    return stremioClasses;
+  }
+
+  // The poster width the Board uses at this window size: its row width split into as
+  // many posters as it shows (7 at 1440 px wide).
+  function boardPosterWidth(C) {
+    var count = 10;
+    for (var i = 0; i < C.widths.length; i++) { if (innerWidth <= C.widths[i][0]) { count = C.widths[i][1]; break; } }
+    var root = getComputedStyle(document.documentElement);
+    var rem = parseFloat(root.fontSize) || 16;
+    var nav = root.getPropertyValue('--vertical-nav-bar-size').trim();
+    var navPx = /rem$/.test(nav) ? parseFloat(nav) * rem : parseFloat(nav) || 6 * rem;
+    return Math.floor((innerWidth - navPx - 2 * rem) / count);
+  }
+
+  var PLAY_ICON = '<svg viewBox="0 0 512 512" aria-hidden="true"><path d="M396.097 246.1 164.194 85.5a13.5 13.5 0 0 0-4.787-2.08c-1.717-.37-3.492-.4-5.219-.07-1.728.3-3.377.97-4.852 1.91a13.4 13.4 0 0 0-3.743 3.64 13.7 13.7 0 0 0-2.4 7.61v321.4a13.3 13.3 0 0 0 1.029 5.1 13.2 13.2 0 0 0 2.909 4.32 13.4 13.4 0 0 0 4.347 2.89c1.624.65 3.363 1 5.116.98 2.723.03 5.382-.82 7.6-2.39l231.903-160.6c1.448-1 2.684-2.28 3.64-3.75a13.4 13.4 0 0 0 1.925-4.85c.316-1.72.287-3.51-.084-5.22a13.2 13.2 0 0 0-2.08-4.78 13.8 13.8 0 0 0-3.401-3.41z" style="fill:currentcolor"/></svg>';
+
   function addSimilarRow() {
     var route = detailRoute();
     var old = document.querySelector('.imdbmod-similar-row');
@@ -215,7 +280,8 @@
     var links = route && document.querySelector('[class*="hero-"] > [class*="hero-"] > [class*="links-"]');
     var inner = links && links.parentElement;
     var outer = inner && inner.parentElement;
-    if (!outer) { if (old) old.remove(); return; }
+    var C = outer && findStremioClasses();
+    if (!C) { if (old) old.remove(); return; }
     if (old && old.getAttribute('data-id') === route.id && old.parentElement === outer) {
       // Stremio may re-insert its own block after ours: keep the row right under it.
       if (inner.nextElementSibling !== old) outer.insertBefore(old, inner.nextSibling);
@@ -223,23 +289,21 @@
     }
     if (old) old.remove();
 
-    var label = links.querySelector('[class*="label-"]');
     var row = document.createElement('section');
-    row.className = 'imdbmod-similar-row';
+    row.className = C.row + ' imdbmod-similar-row';
     row.setAttribute('data-id', route.id);
     row.setAttribute('aria-label', 'More like this');
-    row.innerHTML = '<div class="' + esc(label ? label.className : '') + ' imdbmod-similar-label">More like this</div>' +
-      '<div class="imdbmod-similar-frame"><div class="imdbmod-similar-track">' +
-      new Array(7).join('<div class="imdbmod-similar-item imdbmod-placeholder"><span class="imdbmod-similar-poster"></span><span class="imdbmod-similar-name">&nbsp;</span></div>') +
+    row.style.setProperty('--imdbmod-poster-width', boardPosterWidth(C) + 'px');
+    function tile(inside, name) {
+      return '<div class="' + C.poster + '">' + inside + '</div>' +
+        '<div class="' + C.titleBar + '"><div class="' + C.titleLabel + '">' + name + '</div></div>';
+    }
+    row.innerHTML = '<div class="' + C.header + '"><div class="' + C.titleBox + '"><div class="' + C.title + '">More like this</div></div></div>' +
+      '<div class="imdbmod-similar-frame"><div class="' + C.items + ' imdbmod-similar-track">' +
+      new Array(8).join('<div class="' + C.item + ' imdbmod-similar-item imdbmod-placeholder">' + tile('', '&nbsp;') + '</div>') +
       '</div><button type="button" class="imdbmod-similar-arrow imdbmod-similar-prev" aria-label="Scroll left" tabindex="-1">' + ICON.left + '</button>' +
       '<button type="button" class="imdbmod-similar-arrow imdbmod-similar-next" aria-label="Scroll right" tabindex="-1">' + ICON.right + '</button></div>';
     outer.insertBefore(row, inner.nextSibling);
-    // Stremio styles that label only inside its own group, so copy how "GENRES" looks.
-    if (label) {
-      var cs = getComputedStyle(label);
-      var mine = row.querySelector('.imdbmod-similar-label').style;
-      ['fontSize', 'fontWeight', 'textTransform', 'letterSpacing', 'opacity', 'color', 'fontFamily'].forEach(function (k) { mine[k] = cs[k]; });
-    }
 
     var track = row.querySelector('.imdbmod-similar-track');
     function arrows() {
@@ -249,20 +313,35 @@
     track.addEventListener('scroll', arrows, { passive: true });
     row.querySelector('.imdbmod-similar-prev').addEventListener('click', function () { track.scrollBy({ left: -track.clientWidth * 0.8, behavior: 'smooth' }); });
     row.querySelector('.imdbmod-similar-next').addEventListener('click', function () { track.scrollBy({ left: track.clientWidth * 0.8, behavior: 'smooth' }); });
+    // Stremio marks the poster under the pointer "hovered" (outline, zoom, purple play button).
+    track.addEventListener('mouseover', function (e) {
+      var it = e.target.closest && e.target.closest('.imdbmod-similar-item');
+      track.querySelectorAll('.imdbmod-similar-item.hovered').forEach(function (x) { if (x !== it) x.classList.remove('hovered'); });
+      if (it) it.classList.add('hovered');
+    });
+    track.addEventListener('mouseleave', function () {
+      track.querySelectorAll('.imdbmod-similar-item.hovered').forEach(function (x) { x.classList.remove('hovered'); });
+    });
 
     findSimilar(route).then(function (picks) {
       if (!row.isConnected) return;
       if (!picks.length) { row.remove(); return; }
       track.innerHTML = picks.map(function (p) {
-        return '<a class="imdbmod-similar-item" href="#/detail/' + route.type + '/' + esc(p.m.id) + '" title="' + esc(p.m.name) + '">' +
-          '<span class="imdbmod-similar-poster">' + (p.m.poster ? '<img src="' + esc(p.m.poster) + '" alt="" loading="lazy">' : '') +
-          (p.rating ? '<span class="imdbmod-badge">★ ' + p.rating.toFixed(1) + '</span>' : '') + '</span>' +
-          '<span class="imdbmod-similar-name">' + esc(p.m.name) + '</span></a>';
+        var poster = '<div class="' + C.imageLayer + '">' + (p.m.poster ? '<img class="' + C.image + '" src="' + esc(p.m.poster) + '" alt=" " loading="lazy">' : '') + '</div>' +
+          (p.rating ? '<span class="imdbmod-badge">★ ' + p.rating.toFixed(1) + '</span>' : '') +
+          '<div class="' + C.playLayer + '">' + PLAY_ICON.replace('<svg', '<svg class="' + C.play + '"') +
+          '<div class="' + C.playOuter + '"></div><div class="' + C.playBack + '"></div></div>';
+        return '<div class="' + C.item + ' imdbmod-similar-item"><a class="' + C.link + '" href="#/detail/' + route.type + '/' + esc(p.m.id) + '" title="' + esc(p.m.name) + '">' +
+          tile(poster, esc(p.m.name)) + '</a></div>';
       }).join('');
       track.scrollLeft = 0;
       arrows();
     });
   }
+  addEventListener('resize', function () {
+    var row = document.querySelector('.imdbmod-similar-row');
+    if (row && stremioClasses) row.style.setProperty('--imdbmod-poster-width', boardPosterWidth(stremioClasses) + 'px');
+  });
 
   // ---- Player: audio delay and night mode ---------------------------------------------
   // Stremio's Mac app plays with mpv and lets its page send mpv commands through
@@ -460,22 +539,17 @@
     '.imdbmod-rows-list .imdbmod-check { margin: 0 .75rem 0 .3rem; }',
     '.imdbmod-rows-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }',
     '.imdbmod-rows-list li.imdbmod-off .imdbmod-rows-name { opacity: .4; }',
-    // More like this row (MetaPreview Links label + MetaItem posters)
-    '.imdbmod-similar-row { flex: none; padding: 2.5rem 0 1rem; overflow: visible; }',
-    '.imdbmod-similar-label { margin-bottom: .25rem; }',
-    '.imdbmod-similar-frame { position: relative; margin: 0 -1rem; }',
-    '.imdbmod-similar-track { display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; scrollbar-width: none; overscroll-behavior-x: contain; }',
+    // More like this row: Stremio's Board row and poster classes, scrolling sideways
+    '.imdbmod-similar-row { flex: none; margin: 2rem -1rem 1rem; }',
+    '.imdbmod-similar-frame { position: relative; }',
+    '.imdbmod-similar-row .imdbmod-similar-track.imdbmod-similar-track { overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; scrollbar-width: none; overscroll-behavior-x: contain; }',
     '.imdbmod-similar-track::-webkit-scrollbar { display: none; }',
-    '.imdbmod-similar-item { flex: none; display: flex; flex-direction: column; width: 9.5rem; padding: 1rem; scroll-snap-align: start; color: var(--foreground-color-primary, var(--primary-foreground-color)); text-decoration: none; outline: none; }',
-    '.imdbmod-similar-poster { position: relative; display: block; padding-top: calc(100% * var(--poster-shape-ratio, 1.464)); border-radius: var(--border-radius); overflow: hidden;',
-    '  background-color: var(--surface-background-color, var(--overlay-color)); transition: scale .1s ease-out; }',
-    '.imdbmod-similar-poster img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .9; transition: transform .1s ease-out; }',
-    '.imdbmod-similar-item:hover .imdbmod-similar-poster, .imdbmod-similar-item:focus-visible .imdbmod-similar-poster { box-shadow: 0 0 0 .2rem var(--foreground-color-primary, var(--primary-foreground-color)); }',
-    '.imdbmod-similar-item:hover img, .imdbmod-similar-item:focus-visible img { transform: scale(1.05); }',
-    '.imdbmod-similar-item:active .imdbmod-similar-poster { scale: .95; }',
-    '.imdbmod-similar-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; height: 4rem; padding: 0 .5rem;',
-    '  font-weight: 600; text-align: center; line-height: 1.3; padding-top: .75rem; }',
-    '.imdbmod-placeholder .imdbmod-similar-poster { animation: imdbmod-pulse-bg 1.4s ease-in-out infinite; }',
+    // Fade the edge where more posters are hidden, so the row does not end in a hard cut.
+    '.imdbmod-can-next .imdbmod-similar-track { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 5rem), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 5rem), transparent); }',
+    '.imdbmod-can-prev .imdbmod-similar-track { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 5rem), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 5rem), transparent); }',
+    '.imdbmod-can-prev.imdbmod-can-next .imdbmod-similar-track { -webkit-mask-image: linear-gradient(to right, transparent, #000 5rem, #000 calc(100% - 5rem), transparent); mask-image: linear-gradient(to right, transparent, #000 5rem, #000 calc(100% - 5rem), transparent); }',
+    '.imdbmod-similar-row .imdbmod-similar-track.imdbmod-similar-track > .imdbmod-similar-item.imdbmod-similar-item { flex: none; width: var(--imdbmod-poster-width, 13.5rem); scroll-snap-align: start; }',
+    '.imdbmod-placeholder > div:first-child { animation: imdbmod-pulse-bg 1.4s ease-in-out infinite; }',
     '@keyframes imdbmod-pulse-bg { 50% { opacity: .5; } }',
     '.imdbmod-similar-arrow { position: absolute; top: calc(50% - 3rem); z-index: 2; display: flex; align-items: center; justify-content: center; width: 3rem; height: 3rem; padding: .7rem;',
     '  border: 0; border-radius: 50%; background-color: var(--modal-background-color); box-shadow: var(--outer-glow); color: var(--foreground-color-primary, var(--primary-foreground-color)); cursor: pointer;',
