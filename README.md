@@ -11,7 +11,6 @@
 > [!NOTE]
 > **Set it up once, then just open Stremio.** After you open Stremio Plus the first time, Stremio always opens with the mod, however you open it: Dock, Launchpad, Spotlight, Finder or a `stremio://` link. You don't need the Stremio Plus icon again.
 
-
 ## What you get
 
 - **★ IMDb rating on every poster:** Board (home), Discover, Library and Search, for movies and series.
