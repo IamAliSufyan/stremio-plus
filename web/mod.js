@@ -37,7 +37,12 @@
   // and redraw on the "imdbmod-features" event when a switch changes.
   var FEATURES_KEY = 'imdbmod.features';
   var featureState = null;
+  // What this platform can't do (set by the platform's app before these scripts, e.g. the
+  // Android TV app's shell.js). On the Mac everything is supported.
+  var unsupported = (window.imdbmodHost && window.imdbmodHost.unsupported) || [];
+  window.imdbmodSupports = function (name) { return unsupported.indexOf(name) < 0; };
   window.imdbmodOn = function (name) {
+    if (!window.imdbmodSupports(name)) return false;
     if (!featureState) { try { featureState = JSON.parse(localStorage.getItem(FEATURES_KEY)) || {}; } catch (e) { featureState = {}; } }
     return featureState[name] !== false;
   };
@@ -429,7 +434,7 @@
 
     var box = window.imdbmodDialog('imdbmod-login-dialog',
       '<div class="imdbmod-modal-title">Sign in to Stremio</div><div class="imdbmod-modal-body">' +
-      '<p class="imdbmod-muted">Stremio isn\'t signed in on this Mac yet, so there was no account to bring over.</p>' +
+      (window.imdbmodSupports('carryLogin') ? '<p class="imdbmod-muted">Stremio isn\'t signed in on this Mac yet, so there was no account to bring over.</p>' : '') +
       '<p class="imdbmod-muted">Sign in to get your library, addons and watch progress. After that, Stremio stays signed in with the mod.</p></div>' +
       '<div class="imdbmod-modal-buttons"><button type="button" class="imdbmod-action imdbmod-action-secondary" data-close>Not now</button>' +
       '<button type="button" class="imdbmod-action" data-login>Sign in</button></div>',

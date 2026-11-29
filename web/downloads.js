@@ -1337,7 +1337,7 @@
     scheduled = true;
     requestAnimationFrame(function () {
       scheduled = false;
-      addNavButtons();
+      if (hasDownloads()) addNavButtons();
       // Feature switches (Settings → Stremio Plus): remove what's been turned off.
       var on = window.imdbmodOn || function () { return true; };
       if (isPlayer() && on('playerDownload')) addPlayerButton(); else removeAll('.imdbmod-dl-player');
@@ -1349,6 +1349,7 @@
     });
   }
   window.addEventListener('imdbmod-features', schedule);
+  function hasDownloads() { return !window.imdbmodSupports || window.imdbmodSupports('downloads'); }
   function removeAll(selector) { document.querySelectorAll(selector).forEach(function (el) { el.remove(); }); }
   // Source list back to Stremio's own: no sort or filters, rows in the addon's order.
   function removeSourceTools() {
@@ -1365,6 +1366,7 @@
     }).observe(document.body, { childList: true, subtree: true });
     window.addEventListener('hashchange', schedule);
     schedule();
+    if (!hasDownloads()) return;
     refresh();
     // Every second while the panel is open or something is downloading, otherwise every 5 s.
     var tick = 0;

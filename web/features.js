@@ -681,7 +681,7 @@
       ['seasonDownload', 'Download a whole season', "A button in a series' season bar that downloads every episode, one at a time."]] },
     { title: 'Player', rows: [
       ['playerDownload', 'Download button in the player', "Downloads the video you're watching."],
-      ['audio', 'Audio delay, night mode and dialogue boost', "A button in the player's bottom bar, in Stremio's Mac app."]] },
+      ['audio', 'Audio delay, night mode and dialogue boost', "A button in the player's bottom bar."]] },
   ];
   var helperSettings = null;                        // { version, downloadsDir, menuBarIcon } from the helper
 
@@ -779,13 +779,16 @@
   function settingsHtml(C, which) {
     var hs = helperSettings || {};
     var head = '<div class="' + C.head + '"><h1 class="' + C.h1 + '">' + (which === 'stremio-plus' ? 'Stremio Plus' : 'About Stremio Plus') + '</h1>' +
-      (which === 'stremio-plus' && C.scope ? '<p class="' + C.scope + '">' + (syncAccount() ? 'Synced with your Stremio account' : 'Saved on this Mac') + '</p>' : '') + '</div>';
+      (which === 'stremio-plus' && C.scope ? '<p class="' + C.scope + '">' + (syncAccount() ? 'Synced with your Stremio account' : 'Saved on this ' + (window.imdbmodHost ? 'TV' : 'Mac')) + '</p>' : '') + '</div>';
     if (which === 'stremio-plus') {
+      var supports = window.imdbmodSupports || function () { return true; };
       var groups = FEATURE_GROUPS.map(function (g) {
-        return settingsSection(C, g.title, g.rows.map(function (r) {
+        var rows = g.rows.filter(function (r) { return supports(r[0]); });
+        return rows.length ? settingsSection(C, g.title, rows.map(function (r) {
           return settingsRow(C, r[0], r[1], r[2], settingsToggle(C, r[0], r[1], on(r[0])));
-        }).join(''));
+        }).join('')) : '';
       }).join('');
+      if (!supports('downloads')) return head + groups;
       var folder = hs.downloadsDir ? String(hs.downloadsDir).replace(/^\/Users\/[^/]+/, '~') : '';
       groups += settingsSection(C, 'Downloads',
         settingsRow(C, 'folder', 'Download folder', folder || "You choose it on your first download.",
