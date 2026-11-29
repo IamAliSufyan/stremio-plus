@@ -1,5 +1,5 @@
 // Background watcher (run by watcher.sh from a LaunchAgent).
-// macOS tells it the moment Stremio starts. If Stremio was opened without the mod
+// Spots Stremio a few hundredths of a second after it starts. If Stremio was opened without the mod
 // (from the Dock, Spotlight or Finder), it closes it right away, before its window
 // appears, and opens "Stremio Plus", which starts Stremio with the mod.
 // Exits when the Stremio Plus app is removed (watcher.sh then cleans up).
@@ -52,30 +52,70 @@ func stopStreamingServer(startedBy pid: pid_t) {
     }
 }
 
+// Stremio processes of this user: one system call for the process list, then the program
+// path only for processes named Stremio.
+func stremioPids() -> [pid_t] {
+    var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_UID, Int32(getuid())]
+    var size = 0
+    guard sysctl(&mib, 4, nil, &size, nil, 0) == 0 else { return [] }
+    size += 16 * MemoryLayout<kinfo_proc>.stride                      // room for new processes
+    var procs = [kinfo_proc](repeating: kinfo_proc(), count: size / MemoryLayout<kinfo_proc>.stride)
+    guard sysctl(&mib, 4, &procs, &size, nil, 0) == 0 else { return [] }
+    var out: [pid_t] = []
+    var path = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+    for i in 0..<(size / MemoryLayout<kinfo_proc>.stride) {
+        var p = procs[i]
+        let name = withUnsafeBytes(of: &p.kp_proc.p_comm) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        guard name == "Stremio" else { continue }
+        let pid = p.kp_proc.p_pid
+        if proc_pidpath(pid, &path, UInt32(path.count)) > 0, String(cString: path).hasSuffix(".app/Contents/MacOS/Stremio") { out.append(pid) }
+    }
+    return out
+}
+
 final class Watcher: NSObject {
     var observation: NSKeyValueObservation?
+    var launches: DispatchSourceProcess?
     var handled = Set<pid_t>()
 
+    func scan() { stremioPids().forEach { check($0) } }
+
     func start() {
-        // runningApplications changes as soon as an app is registered, before its window shows.
-        observation = NSWorkspace.shared.observe(\.runningApplications, options: [.initial, .new]) { [weak self] ws, _ in
-            ws.runningApplications.filter { $0.bundleIdentifier == stremioId }.forEach { self?.check($0) }
+        // Stremio shows its window about 0.35 s after it starts, but macOS only reports it
+        // as a running app about a second later. Apps are started by launchd (process 1),
+        // so ask to be told whenever it starts something, and look for Stremio right then.
+        let source = DispatchSource.makeProcessSource(identifier: 1, eventMask: .fork, queue: .main)
+        source.setEventHandler { [weak self] in
+            // launchd first starts a stand-in (xpcproxy) that becomes the app a little later.
+            for delay in [0.02, 0.05, 0.08, 0.12, 0.16, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.6, 0.8] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { self?.scan() }
+            }
         }
-        Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { _ in
+        source.resume()
+        launches = source
+        // Backups: the running-apps report, and a slow look every 2 s.
+        observation = NSWorkspace.shared.observe(\.runningApplications, options: [.initial, .new]) { [weak self] ws, _ in
+            ws.runningApplications.filter { $0.bundleIdentifier == stremioId }.forEach { self?.check($0.processIdentifier) }
+        }
+        let slow = Timer(timeInterval: 2, repeats: true) { [weak self] _ in self?.scan() }
+        RunLoop.main.add(slow, forMode: .common)
+        Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             if !FileManager.default.fileExists(atPath: appPath) { exit(0) }   // Stremio Plus was removed
+            self?.handled = self?.handled.filter { kill($0, 0) == 0 } ?? []    // forget processes that ended
         }
     }
 
-    func check(_ app: NSRunningApplication) {
-        let pid = app.processIdentifier
+    func check(_ pid: pid_t) {
         guard pid > 0, !handled.contains(pid) else { return }
+        let args = arguments(of: pid)
+        if args.isEmpty { return }                                            // not readable yet: next round
         handled.insert(pid)
-        if arguments(of: pid).contains(modFlag) { return }                  // already has the mod
+        if args.contains(modFlag) { return }                                  // already has the mod
         // Stremio Plus is starting it right now: leave it alone.
         let plusId = Bundle(path: appPath)?.bundleIdentifier ?? "io.github.iamalisufyan.stremio-plus"
         if !NSRunningApplication.runningApplications(withBundleIdentifier: plusId).isEmpty { return }
         stopStreamingServer(startedBy: pid)
-        app.forceTerminate()
+        kill(pid, SIGKILL)
         // Its streaming server may start a moment later: look twice more.
         for delay in [0.3, 1.5] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { stopStreamingServer(startedBy: pid) }
@@ -88,6 +128,9 @@ final class Watcher: NSObject {
 
 let app = NSApplication.shared
 app.setActivationPolicy(.prohibited)   // no Dock icon, no menu bar
+// Keep timers on time (no App Nap): Stremio has to be caught within a few tenths of a second.
+let activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
+                                                     reason: "Catch Stremio opened without the mod")
 let watcher = Watcher()
 watcher.start()
 app.run()
