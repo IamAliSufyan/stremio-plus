@@ -32,14 +32,16 @@
 
 ## Install
 
-You need **Stremio 5** for macOS in your Applications folder ([download Stremio](https://www.stremio.com/downloads)). Choose one of the two methods below.
+Stremio Plus works with **Stremio 5** for macOS. The installer below installs Stremio too if it isn't on your Mac yet; for the terminal method, [download Stremio](https://www.stremio.com/downloads) first. Choose one of the two methods below.
 
 ### Option 1: Download the installer (easiest)
 
 1. Download **Stremio-Plus.pkg** from the [latest release](https://github.com/IamAliSufyan/stremio-plus/releases/latest).
 2. Open it and click through the installer. macOS may block it because it isn't notarized by Apple. If it does, go to **System Settings → Privacy & Security** and click **Open Anyway**.
 
-When the installer finishes, Stremio opens with the mod. If Stremio isn't installed (or is older than version 5), you get a **Download Stremio** button that opens the official download page instead.
+When the installer finishes, Stremio opens with the mod.
+
+If Stremio isn't on your Mac, the installer first downloads it from Stremio's official server and installs it, but only if the download is signed by Stremio's developer and approved by Apple. If that can't be done (for example without internet), or if you have an older Stremio, you get a **Download Stremio** button that opens the official download page instead.
 
 ### Option 2: Install from the terminal
 

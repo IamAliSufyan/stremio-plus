@@ -1,8 +1,8 @@
 #!/bin/bash
 # Runs (as root) when the Stremio-Plus.pkg installer finishes. Does the first run for the
 # person signed in at the Mac, so they don't have to open Stremio Plus themselves:
-# installs the background watcher, then opens Stremio Plus once, which sets everything
-# else up and starts Stremio with the mod.
+# installs Stremio if it's missing, installs the background watcher, then opens Stremio
+# Plus once, which sets everything else up and starts Stremio with the mod.
 APP="/Applications/Stremio Plus.app"
 USER_NAME=$(stat -f %Su /dev/console)
 USER_ID=$(id -u "$USER_NAME" 2>/dev/null)
@@ -12,6 +12,13 @@ as_user() { launchctl asuser "$USER_ID" sudo -u "$USER_NAME" -H "$@"; }
 
 # An update: stop the old helper so the new one starts (as the terminal installer does).
 pkill -f "helper/server.js --exit-with-stremio" 2>/dev/null || true
+
+# No Stremio 5 on this Mac: install it (from Stremio's own server, checked first).
+# If that fails, Stremio Plus shows its "Download Stremio" button instead.
+if [[ ! -d /Applications/Stremio.app && ! -d "/Users/$USER_NAME/Applications/Stremio.app" ]] \
+   && ! mdfind "kMDItemCFBundleIdentifier == 'com.westbridge.stremio5-mac'" 2>/dev/null | grep -v '^/Volumes/' | grep -q .; then
+  /bin/bash "$(dirname "$0")/install-stremio.sh" /Applications "$USER_NAME" || true
+fi
 
 as_user /bin/bash "$APP/Contents/Resources/install-watcher.sh" "$APP" || true
 as_user /usr/bin/open "$APP" || true

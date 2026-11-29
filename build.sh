@@ -92,8 +92,8 @@ codesign --force --deep --sign - "$APP"
 STAGE="build/pkg"
 mkdir -p "$STAGE/root/Applications" "$STAGE/scripts" "$STAGE/flat"
 cp -R "$APP" "$STAGE/root/Applications/"
-cp scripts/postinstall "$STAGE/scripts/postinstall"
-chmod +x "$STAGE/scripts/postinstall"
+cp scripts/postinstall scripts/install-stremio.sh "$STAGE/scripts/"
+chmod +x "$STAGE/scripts/postinstall" "$STAGE/scripts/install-stremio.sh"
 pkgbuild --analyze --root "$STAGE/root" "$STAGE/component.plist" >/dev/null
 # Always install to /Applications, even if another copy of the app exists elsewhere.
 /usr/libexec/PlistBuddy -c "Set :0:BundleIsRelocatable false" "$STAGE/component.plist"
