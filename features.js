@@ -45,8 +45,11 @@
     document.body.appendChild(overlay);
     overlay.close = close;
     overlay.setContent = function (inner) { overlay.querySelector('.imdbmod-modal-content').innerHTML = inner; };
-    var first = overlay.querySelector('.imdbmod-action');
-    if (first) first.focus();
+    // Focus the dialog itself (like Stremio's), so no button shows a focus ring until Tab.
+    var box = overlay.querySelector('.imdbmod-modal-box');
+    box.tabIndex = -1;
+    box.style.outline = 'none';
+    box.focus();
     return overlay;
   }
   window.imdbmodDialog = dialog;
@@ -493,12 +496,12 @@
     // Buttons (ModalDialog .action-button): green main action, overlay for the other one.
     '.imdbmod-action { flex: 1; display: flex; align-items: center; justify-content: center; height: 3.5rem; padding: 1.2rem; border: 0; border-radius: 3.5rem;',
     '  background-color: var(--action-background-color, var(--secondary-accent-color)); color: var(--foreground-color-primary, var(--primary-foreground-color)); font: inherit; font-size: 1.1rem; font-weight: 700; cursor: pointer; white-space: nowrap; }',
-    '.imdbmod-action:hover { background-color: transparent; outline: var(--focus-outline-size, 2px) solid var(--action-background-color, var(--secondary-accent-color)); }',
-    '.imdbmod-action:focus-visible { outline: var(--focus-outline-size, 2px) solid var(--foreground-color-primary, var(--primary-foreground-color)); }',
+    '.imdbmod-action:hover { background-color: transparent; box-shadow: inset 0 0 0 var(--focus-outline-size, 2px) var(--action-background-color, var(--secondary-accent-color)); }',
+    '.imdbmod-action:focus-visible { outline: none; box-shadow: inset 0 0 0 var(--focus-outline-size, 2px) var(--foreground-color-primary, var(--primary-foreground-color)); }',
     '.imdbmod-action.imdbmod-action-secondary { background-color: var(--surface-background-color, var(--overlay-color)); }',
-    '.imdbmod-action.imdbmod-action-secondary:hover { background-color: transparent; outline-color: var(--surface-background-color, var(--overlay-color)); }',
+    '.imdbmod-action.imdbmod-action-secondary:hover { background-color: transparent; box-shadow: inset 0 0 0 var(--focus-outline-size, 2px) var(--surface-background-color, var(--overlay-color)); }',
     '.imdbmod-action.imdbmod-action-danger { background-color: var(--danger-color, var(--danger-accent-color)); }',
-    '.imdbmod-action.imdbmod-action-danger:hover { background-color: transparent; outline-color: var(--danger-color, var(--danger-accent-color)); }',
+    '.imdbmod-action.imdbmod-action-danger:hover { background-color: transparent; box-shadow: inset 0 0 0 var(--focus-outline-size, 2px) var(--danger-color, var(--danger-accent-color)); }',
     // Round icon buttons and a text button
     '.imdbmod-round { display: flex; align-items: center; justify-content: center; flex: none; width: 2.5rem; height: 2.5rem; padding: .6rem; border: 0; border-radius: 50%;',
     '  background: none; color: var(--foreground-color-primary, var(--primary-foreground-color)); cursor: pointer; }',
