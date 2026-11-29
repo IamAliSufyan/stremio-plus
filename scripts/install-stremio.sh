@@ -25,7 +25,15 @@ cleanup() { [[ -d "$WORK/mnt" ]] && hdiutil detach -quiet -force "$WORK/mnt" 2>/
 trap cleanup EXIT
 
 log "downloading $URL"
-curl -fL --max-time 480 --retry 2 -o "$WORK/Stremio.dmg" "$URL" || { log "download failed"; exit 1; }
+# Slow or unsteady connections: resume where a dropped download stopped (up to 5 tries),
+# and give up only if it stalls (under 10 KB/s for a minute).
+DONE=""
+for try in 1 2 3 4 5; do
+  curl -fL -C - --speed-limit 10240 --speed-time 60 -o "$WORK/Stremio.dmg" "$URL" && { DONE=1; break; }
+  log "download interrupted, resuming (try $try of 5)"
+  sleep 3
+done
+[[ -n "$DONE" ]] || { log "download failed"; exit 1; }
 mkdir "$WORK/mnt"
 hdiutil attach -quiet -nobrowse -readonly -noautoopen -mountpoint "$WORK/mnt" "$WORK/Stremio.dmg" || { log "can't open the download"; exit 1; }
 APP=$(find "$WORK/mnt" -maxdepth 1 -name "*.app" -type d | head -1)

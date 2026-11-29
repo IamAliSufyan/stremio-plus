@@ -101,7 +101,9 @@ pkgbuild --quiet --root "$STAGE/root" --component-plist "$STAGE/component.plist"
   --identifier "$BUNDLE_ID.pkg" --version "$VERSION" --install-location / "$STAGE/pkgbuild.pkg"
 pkgutil --expand "$STAGE/pkgbuild.pkg" "$STAGE/expanded"
 FILES=$(cd "$STAGE/root" && find . | wc -l | tr -d ' ')
-sed -E "s/numberOfFiles=\"[0-9]+\"/numberOfFiles=\"$FILES\"/" "$STAGE/expanded/PackageInfo" > "$STAGE/flat/PackageInfo"
+# Also give the postinstall script 30 minutes instead of 10: it may download Stremio.
+sed -E -e "s/numberOfFiles=\"[0-9]+\"/numberOfFiles=\"$FILES\"/" -e 's/(postinstall file="[^"]*" timeout=)"[0-9]+"/\1"1800"/' \
+  "$STAGE/expanded/PackageInfo" > "$STAGE/flat/PackageInfo"
 (cd "$STAGE/root" && find . | cpio -o --format odc --owner 0:0 2>/dev/null | gzip -9 -c) > "$STAGE/flat/Payload"
 (cd "$STAGE/scripts" && find . | cpio -o --format odc --owner 0:0 2>/dev/null | gzip -9 -c) > "$STAGE/flat/Scripts"
 lsbom "$STAGE/expanded/Bom" | grep -v '/\._' > "$STAGE/bom.txt"   # pkgbuild's file list, owners included, minus "._"
