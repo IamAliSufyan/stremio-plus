@@ -954,6 +954,7 @@
 
   function statusLine(d) {
     var progress = Math.max(0, Math.min(100, Number(d.progress) || 0));
+    if (d.status === 'finished' && d.missing) return 'File not found: it was moved or deleted';
     if (d.status === 'finished') return size(d.total || d.downloaded);
     if (d.status === 'error') return 'Failed' + (d.error ? ' · ' + d.error : '');
     var amounts = size(d.downloaded) + (d.total ? ' of ' + size(d.total) : '');
@@ -971,6 +972,7 @@
     if (d.status === 'running') return iconButton('pause', d.id, ICON.pause, 'Pause') + iconButton('cancel', d.id, ICON.close, 'Cancel download');
     if (d.status === 'paused') return iconButton('resume', d.id, ICON.resume, 'Resume') + iconButton('cancel', d.id, ICON.close, 'Cancel download');
     if (d.status === 'error') return iconButton('resume', d.id, ICON.retry, 'Try again') + iconButton('cancel', d.id, ICON.close, 'Remove');
+    if (d.missing) return iconButton('forget', d.id, ICON.close, 'Remove from list');
     return iconButton('open', d.id, ICON.play, 'Play', 'imdbmod-dl-accent') + iconButton('reveal', d.id, ICON.folder, 'Show in Finder') +
       iconButton('delete', d.id, ICON.trash, 'Delete file') + iconButton('hide', d.id, ICON.close, 'Remove from list');
   }
@@ -987,7 +989,7 @@
     var m = meta[d.id] || {};
     var progress = d.status === 'finished' ? 100 : Math.max(0, Math.min(100, Number(d.progress) || 0));
     var title = m.title || d.fileName || d.name || 'Video';
-    return '<li class="imdbmod-dl-row imdbmod-dl-' + esc(d.status) + (d.id === focusId ? ' imdbmod-dl-focus' : '') + '" data-row="' + esc(d.id) + '">' +
+    return '<li class="imdbmod-dl-row imdbmod-dl-' + esc(d.status) + (d.missing ? ' imdbmod-dl-missing' : '') + (d.id === focusId ? ' imdbmod-dl-focus' : '') + '" data-row="' + esc(d.id) + '">' +
       (m.poster ? '<img class="imdbmod-dl-poster" src="' + esc(m.poster) + '" alt="">' : '<div class="imdbmod-dl-poster">' + ICON.download + '</div>') +
       '<div class="imdbmod-dl-info">' +
       '<div class="imdbmod-dl-title" title="' + esc(d.fileName || title) + '">' + esc(title) + '</div>' +
@@ -1093,7 +1095,7 @@
     if (action === 'open' && window.imdbmodPlayDownload) {
       return window.imdbmodPlayDownload(id).then(closePanel, function (err) { toast(err.message); });
     }
-    var op = { pause: 'pause', resume: 'resume', cancel: 'remove', delete: 'remove', reveal: 'reveal', open: 'open', folder: 'folder' }[action];
+    var op = { pause: 'pause', resume: 'resume', cancel: 'remove', delete: 'remove', forget: 'remove', reveal: 'reveal', open: 'open', folder: 'folder' }[action];
     if (!op) return;
     if (op === 'remove') {   // hide it right away; the server may take a moment to stop it
       items = items.filter(function (d) { return d.id !== id; });
@@ -1114,6 +1116,7 @@
 
   // ---- Toast -------------------------------------------------------------------
 
+  window.imdbmodToast = toast;   // shared with features.js
   function toast(message) {
     var old = document.querySelector('.imdbmod-toast');
     if (old) old.remove();
@@ -1258,6 +1261,8 @@
     '.imdbmod-dl-finished .imdbmod-dl-actions { opacity: 0; transition: opacity .15s; }',
     '.imdbmod-dl-finished:hover .imdbmod-dl-actions, .imdbmod-dl-finished:focus-within .imdbmod-dl-actions, .imdbmod-dl-finished.imdbmod-dl-focus .imdbmod-dl-actions { opacity: 1; }',
     '@media (hover: none) { .imdbmod-dl-finished .imdbmod-dl-actions { opacity: 1; } }',
+    '.imdbmod-dl-missing .imdbmod-dl-poster, .imdbmod-dl-missing .imdbmod-dl-title { opacity: .4; }',
+    '.imdbmod-dl-missing .imdbmod-dl-actions { opacity: 1; }',
     '.imdbmod-dl-empty { padding: 2rem 1.5rem 2.25rem; text-align: center; color: var(--foreground-color-secondary, color-mix(in srgb, var(--foreground-color-primary) 60%, transparent)); }',
     '.imdbmod-dl-empty > svg { width: 2.5rem; height: 2.5rem; opacity: .5; }',
     '.imdbmod-dl-empty p { margin: .6rem 0 0; color: var(--foreground-color-primary, var(--primary-foreground-color)); font-weight: 500; }',

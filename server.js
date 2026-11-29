@@ -235,6 +235,13 @@ async function filePathFor(id) {
   return fs.realpathSync(found);
 }
 
+// Whether a download's file is still in the downloads folder (or an earlier one).
+async function downloadFileExists(item) {
+  if (!item.fileName) return false;
+  const name = path.basename(item.fileName);
+  return [downloadsDir()].concat(readConfig().previousDirs || []).some((d) => fs.existsSync(path.join(d, name)));
+}
+
 // Native folder picker (runs on this Mac, shown in front of Stremio).
 function chooseFolder(current, prompt) {
   return new Promise((resolve, reject) => {
@@ -444,6 +451,8 @@ async function handleDownloads(req, res, url) {
       const chosen = folderChosen();
       const items = await downloader('getAll');
       if (chosen) cleanFolderLinks(items);
+      // Finished downloads whose file was deleted or moved outside Stremio.
+      for (const d of items) if (d.status === 'finished') d.missing = !(await downloadFileExists(d));
       return sendJson(res, 200, { chosen, dir: chosen ? downloadsDir() : '', items, queue: queueSummary(), started: queueTitles() });
     }
     if (op === 'status') {
@@ -715,6 +724,25 @@ async function handleLocal(req, res, url) {
       const file = localFiles.get(url.searchParams.get('id') || '');
       if (!file) return sendJson(res, 404, { error: 'The file was moved or deleted.' });
       execFile('/usr/bin/open', ['-R', file]);
+      return sendJson(res, 200, { success: true });
+    }
+    // Delete a video from the Library's Local files: it goes to the Trash, so it can be put back.
+    if (op === 'delete') {
+      const id = url.searchParams.get('id') || '';
+      if (!localFiles.has(id)) await scanLocal();
+      const file = localFiles.get(id);
+      if (!file || !fs.existsSync(file)) return sendJson(res, 404, { error: 'This video was already moved or deleted.' });
+      await new Promise((resolve, reject) => execFile('/usr/bin/trash', [file], (err) => (err ? reject(new Error("Couldn't move it to the Trash.")) : resolve())));
+      localFiles.delete(id);
+      // A finished download: take it off the Downloads list too.
+      if (SERVER_KEY) {
+        const items = await downloader('getAll').catch(() => []);
+        for (const d of items) {
+          if (d.fileName && path.basename(d.fileName) === path.basename(file) && !(await downloadFileExists(d))) {
+            await downloader('remove', { id: d.id }).catch(() => {});
+          }
+        }
+      }
       return sendJson(res, 200, { success: true });
     }
     sendJson(res, 404, { error: 'unknown action' });

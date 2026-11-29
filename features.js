@@ -282,6 +282,8 @@
   }
 
   var PLAY_ICON = '<svg viewBox="0 0 512 512" aria-hidden="true"><path d="M396.097 246.1 164.194 85.5a13.5 13.5 0 0 0-4.787-2.08c-1.717-.37-3.492-.4-5.219-.07-1.728.3-3.377.97-4.852 1.91a13.4 13.4 0 0 0-3.743 3.64 13.7 13.7 0 0 0-2.4 7.61v321.4a13.3 13.3 0 0 0 1.029 5.1 13.2 13.2 0 0 0 2.909 4.32 13.4 13.4 0 0 0 4.347 2.89c1.624.65 3.363 1 5.116.98 2.723.03 5.382-.82 7.6-2.39l231.903-160.6c1.448-1 2.684-2.28 3.64-3.75a13.4 13.4 0 0 0 1.925-4.85c.316-1.72.287-3.51-.084-5.22a13.2 13.2 0 0 0-2.08-4.78 13.8 13.8 0 0 0-3.401-3.41z" style="fill:currentcolor"/></svg>';
+  // Stremio's "⋮" icon from its poster tiles.
+  var DOTS_ICON = '<svg viewBox="0 0 512 512" aria-hidden="true"><path d="M256 293.594c7.4-.016 14.7-2.219 20.9-6.338 6.2-4.11 11-9.989 13.8-16.872 2.9-6.863 3.6-14.421 2.2-21.719-1.5-7.273-5.1-13.958-10.3-19.247a38.2 38.2 0 0 0-15.7-9.399 37.5 37.5 0 0 0-18.2-.9c-9.2 1.827-17.3 6.987-22.9 14.481-5.5 7.495-8.1 16.789-7.2 26.077.6 6.165 2.7 12.087 6 17.234 3.6 5.148 8.2 9.356 13.7 12.247 5.4 2.921 11.5 4.447 17.7 4.436M256 418.902c7.4-.016 14.7-2.219 20.9-6.339 6.2-4.109 11-9.989 13.8-16.872 2.9-6.862 3.6-14.421 2.2-21.718-1.5-7.274-5.1-13.957-10.3-19.247a38.2 38.2 0 0 0-15.7-9.4 37.44 37.44 0 0 0-18.2-.899c-6.1 1.21-11.7 3.893-16.5 7.814-4.8 3.919-8.5 8.955-10.9 14.662s-3.3 11.919-2.7 18.074c.6 6.164 2.7 12.087 6 17.234 3.6 5.147 8.2 9.356 13.7 12.246 5.4 2.925 11.5 4.454 17.7 4.445M256 168.285c7.4-.016 14.7-2.221 20.9-6.339 6.2-4.109 11-9.99 13.8-16.872 2.9-6.862 3.6-14.421 2.2-21.721-1.5-7.272-5.1-13.954-10.3-19.244a38.2 38.2 0 0 0-15.7-9.4 37.5 37.5 0 0 0-18.2-.901c-6.1 1.212-11.7 3.897-16.5 7.817-4.8 3.922-8.5 8.959-10.9 14.666s-3.3 11.921-2.7 18.076c.6 6.163 2.7 12.087 6 17.234 3.6 5.146 8.2 9.356 13.7 12.246 5.4 2.922 11.5 4.446 17.7 4.438" style="fill:currentcolor"/></svg>';
 
   function addSimilarRow() {
     var route = detailRoute();
@@ -1162,6 +1164,24 @@
       C.libGrid = 'meta-items-container-' + grid[1];
       C.libMessage = msg ? 'message-container-' + msg[1] : '';
       C.libMessageLabel = msg ? 'message-label-' + msg[2] : '';
+      // The "⋮" menu on Stremio's poster tiles (title bar, button, popup, options).
+      var H = '([\\w-]{5})(?![\\w-])';
+      var hasMenu = new RegExp('\\.title-bar-container-[\\w-]{5}\\.has-menu-' + H).exec(all);
+      var label = new RegExp('\\.meta-item-container-[\\w-]{5} \\.menu-label-container-' + H + ' \\.icon-' + H).exec(all);
+      var menu = new RegExp('\\.label-container-' + H + ' \\.menu-container-' + H + '\\.menu-direction-top-right-' + H).exec(all);
+      var opt = new RegExp('\\.menu-container-[\\w-]{5} \\.menu-container-' + H + ' \\.option-container-' + H + ' \\.label-' + H).exec(all);
+      var optIcon = new RegExp('\\.menu-container-[\\w-]{5} \\.menu-container-[\\w-]{5} \\.option-container-[\\w-]{5} \\.icon-' + H).exec(all);
+      var label2 = new RegExp('\\.label-container-' + H + '\\.active \\.icon-' + H).exec(all);
+      var button = new RegExp('\\.button-container-' + H).exec(all);
+      C.localMenu = hasMenu && label && menu && opt && optIcon && label2 && button ? {
+        hasMenu: 'has-menu-' + hasMenu[1],
+        label: 'menu-label-container-' + label[1] + ' label-container-' + menu[1] + ' label-container-' + label2[1] + ' button-container-' + button[1],
+        icon: 'icon-' + label[2],
+        popup: 'menu-container-' + menu[2] + ' menu-direction-top-right-' + menu[3],
+        list: 'menu-container-' + opt[1],
+        option: 'option-container-' + opt[2] + ' button-container-' + button[1],
+        optionLabel: 'label-' + opt[3], optionIcon: 'icon-' + optIcon[1],
+      } : null;
     }
     return C;
   }
@@ -1200,9 +1220,12 @@
           : '<div class="imdbmod-local-noposter">' + ICON.folder + '</div>') + '</div>' +
           '<div class="' + C.playLayer + '">' + PLAY_ICON.replace('<svg', '<svg class="' + C.play + '"') +
           '<div class="' + C.playOuter + '"></div><div class="' + C.playBack + '"></div></div>';
+        var M = C.localMenu;
         return '<div class="' + C.item + ' imdbmod-local-item"><a class="' + C.link + '" href="#" data-file="' + esc(f.id) + '" title="' + esc(f.name) + '">' +
           '<div class="' + C.poster + '">' + poster + '</div>' +
-          '<div class="' + C.titleBar + '"><div class="' + C.titleLabel + '">' + esc(localTitle(f)) + '</div></div></a></div>';
+          '<div class="' + C.titleBar + (M ? ' ' + M.hasMenu : '') + '"><div class="' + C.titleLabel + '">' + esc(localTitle(f)) + '</div></div></a>' +
+          (M ? '<div tabindex="-1" class="' + M.label + '" data-local-menu="' + esc(f.id) + '" title="More">' + DOTS_ICON.replace('<svg', '<svg class="' + M.icon + '"') + '</div>' : '') +
+          '</div>';
       }).join('') + '</div>';
     }
     var html = '<div class="imdbmod-local-folders">' + chips + '</div>' + body;
@@ -1213,11 +1236,62 @@
   }
 
   function loadLocal() {
-    if (localLoading) return;
-    localLoading = true;
-    localApi('list').then(function (d) { if (d && d.files) localData = d; }, function () {})
-      .then(function () { localLoading = false; renderLocal(); });
+    if (localLoading) return localLoading;
+    localLoading = localApi('list').then(function (d) { if (d && d.files) localData = d; }, function () {})
+      .then(function () { localLoading = null; renderLocal(); });
+    return localLoading;
   }
+  // Videos deleted or moved in Finder drop out of the list when you come back to Stremio.
+  function refreshLocal() { if (document.querySelector('.imdbmod-local') && !document.hidden) loadLocal(); }
+  window.addEventListener('focus', refreshLocal);
+  document.addEventListener('visibilitychange', refreshLocal);
+
+  function findLocal(id) { return localData && localData.files.filter(function (f) { return f.id === id; })[0]; }
+  function toastLocal(message) { if (window.imdbmodToast) window.imdbmodToast(message); }
+  // Play only a video that's still there (it may have been deleted since the list loaded).
+  function playLocalId(id) {
+    loadLocal().then(function () {
+      var file = findLocal(id);
+      if (file) playLocal(file);
+      else toastLocal('This video was moved or deleted, so it was taken off Local files.');
+    });
+  }
+  function deleteLocal(id) {
+    var file = findLocal(id);
+    if (!file) return;
+    localApi('delete?id=' + encodeURIComponent(id), 'POST').then(function (r) {
+      if (r && r.error) toastLocal(r.error);
+      else toastLocal('"' + localTitle(file) + '" was moved to the Trash.');
+      loadLocal();
+    }, function () { toastLocal("Couldn't delete the video."); });
+  }
+
+  // Stremio's poster menu: open below the "⋮" button, close on any other click or Escape.
+  function closeLocalMenu() {
+    document.querySelectorAll('.imdbmod-local [data-local-menu].active').forEach(function (b) {
+      b.classList.remove('active');
+      var p = b.querySelector('[data-local-popup]');
+      if (p) p.remove();
+      var it = b.closest('.imdbmod-local-item');
+      if (it) it.classList.remove('active');
+    });
+  }
+  function openLocalMenu(button) {
+    var M = libraryClasses().localMenu;
+    var id = button.getAttribute('data-local-menu');
+    closeLocalMenu();
+    var option = function (action, label) {
+      return '<div tabindex="0" title="' + label + '" data-local-action="' + action + '" class="' + M.option + '"><div class="' + M.optionLabel + '">' + label + '</div><div class="' + M.optionIcon + '"></div></div>';
+    };
+    button.classList.add('active');
+    button.closest('.imdbmod-local-item').classList.add('active');
+    button.insertAdjacentHTML('beforeend', '<div class="' + M.popup + '" data-local-popup="' + esc(id) + '"><div class="' + M.list + '">' +
+      option('play', 'Play') + option('reveal', 'Show in Finder') + option('delete', 'Move to Trash') + '</div></div>');
+  }
+  document.addEventListener('click', function (e) {
+    if (!(e.target.closest && e.target.closest('.imdbmod-local [data-local-menu]'))) closeLocalMenu();
+  }, true);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeLocalMenu(); });
 
   function addLocalFiles() {
     var content = isLibrary() && document.querySelector('[class*="library-content"]');
@@ -1276,11 +1350,26 @@
   }
 
   function onLocalClick(e) {
+    var action = e.target.closest('[data-local-action]');
+    if (action) {
+      var id = action.closest('[data-local-popup]').getAttribute('data-local-popup');
+      var what = action.getAttribute('data-local-action');
+      closeLocalMenu();
+      if (what === 'play') playLocalId(id);
+      if (what === 'reveal') localApi('reveal?id=' + encodeURIComponent(id), 'POST');
+      if (what === 'delete') deleteLocal(id);
+      return;
+    }
+    var menuButton = e.target.closest('[data-local-menu]');
+    if (menuButton) {
+      if (menuButton.classList.contains('active')) closeLocalMenu();
+      else openLocalMenu(menuButton);
+      return;
+    }
     var link = e.target.closest('[data-file]');
     if (link) {
       e.preventDefault();
-      var file = localData && localData.files.filter(function (f) { return f.id === link.getAttribute('data-file'); })[0];
-      if (file) playLocal(file);
+      playLocalId(link.getAttribute('data-file'));
       return;
     }
     var remove = e.target.closest('[data-remove]');
