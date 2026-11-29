@@ -24,6 +24,7 @@
 - **Edit home rows.** Hide the Board rows you don't use and put the rest in your own order (**Edit home rows** at the end of the Board).
 - **More like this** on every movie and series page: a row of posters under the title's details (scroll it sideways) with titles that share its genres, closest in year and best rated.
 - **Audio delay and night mode in the player.** Move the sound earlier or later in 50 ms steps when it's out of sync, and turn on night mode to make quiet dialogue louder and loud scenes softer. (Stremio's own player already has a zoom button for filling the screen.)
+- **Its own place in Settings.** Settings has a **Stremio Plus** group in Stremio's own style. **Features** has a switch for every feature above (turn off anything you don't use) plus your download folder; **About** has the version and links to the source code, what's new and reporting a problem.
 - **Menu bar icon.** While you watch or download, a small icon in the menu bar shows play, pause or a buffering spinner, with a progress ring for downloads. Click it for the download list. It disappears when nothing is happening.
 - **Download button in the player.** One click in the player's bottom bar starts the download, with no browser tab, and a progress ring shows how far it is. Click it again to jump to that download. Stremio's own **Download video** menu item does the same.
 - **Downloads manager inside Stremio.** A ⬇ button in the top bar of every tab (animated while something downloads) opens your downloads with progress, speed and time left, plus pause, resume, cancel, Play (in Stremio's player) and Show in Finder. **Downloads keep going after you close Stremio.** The first time you download, you choose where files are saved; change it any time with **Change** (new downloads go to the new folder; ones in progress finish where they started).
@@ -65,7 +66,8 @@ If Stremio isn't on your Mac, this first installs it the same way the installer 
 1. Open Stremio. Posters on the Board, Discover, Library and Search show their IMDb rating in the top-right corner.
 2. In **Discover**, click **★ Sort by IMDb** to see the highest-rated titles first. Pick a genre to get, for example, the top-rated comedies.
 3. Click it again to go back to Stremio's normal order. Your choice is remembered.
-4. To download a video, play it and click the **⬇** button in the player's bottom bar. Click **⬇** in the top bar to see your downloads. You can also click the download button next to any source on a movie's page. The first time, Stremio asks where to save downloads. You can close Stremio: the download carries on in the background.
+4. To turn features on or off, open **Settings → Stremio Plus → Features**.
+5. To download a video, play it and click the **⬇** button in the player's bottom bar. Click **⬇** in the top bar to see your downloads. You can also click the download button next to any source on a movie's page. The first time, Stremio asks where to save downloads. You can close Stremio: the download carries on in the background.
 
 Stremio loads Discover in pages, so sorting covers the titles loaded so far, and new ones are sorted in as you scroll. Titles without an IMDb rating (for example, unreleased ones) have no badge and go to the end.
 

@@ -32,6 +32,23 @@
     } catch (e) { /* storage full: Stremio's own sign-in still works */ }
   })();
 
+  // Feature switches (Settings → Stremio Plus, in features.js); everything is on by default.
+  // The mod's scripts check imdbmodOn(name) before adding a button or changing anything,
+  // and redraw on the "imdbmod-features" event when a switch changes.
+  var FEATURES_KEY = 'imdbmod.features';
+  var featureState = null;
+  window.imdbmodOn = function (name) {
+    if (!featureState) { try { featureState = JSON.parse(localStorage.getItem(FEATURES_KEY)) || {}; } catch (e) { featureState = {}; } }
+    return featureState[name] !== false;
+  };
+  window.imdbmodSetFeature = function (name, on) {
+    window.imdbmodOn(name);
+    featureState[name] = !!on;
+    try { localStorage.setItem(FEATURES_KEY, JSON.stringify(featureState)); } catch (e) {}
+    window.dispatchEvent(new Event('imdbmod-features'));
+  };
+  var on = window.imdbmodOn;
+
   var RATINGS_KEY = 'imdbmod.ratings';
   var SORT_KEY = 'imdbmod.sort';
   var MAX_SAVED = 20000;
@@ -96,6 +113,7 @@
     '[class*="selectable-inputs-container"]:has(> .imdbmod-libbar) { flex-wrap: wrap; row-gap: 1rem; }',
     '.imdbmod-libbar { flex: 0 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.5rem; overflow: visible; }',
     '.imdbmod-libbar .imdbmod-sort { margin-left: 0; }',
+    '.imdbmod-libbar-nofilters > .imdbmod-menu, .imdbmod-libbar-nofilters > [data-lib="sort"] { display: none !important; }',
     // Open dropdown list: Stremio's Dropdown and Option styles.
     '.imdbmod-menu { position: relative; flex: 0 1 auto; min-width: 11rem; height: 3rem; border-radius: 2.75rem; overflow: visible !important;',
     '  background-color: var(--surface-background-color, var(--overlay-color)); color: var(--foreground-color-primary, var(--primary-foreground-color)); }',
@@ -125,7 +143,7 @@
   var YEARS = [['', 'All years'], ['2020', '2020s'], ['2010', '2010s'], ['2000', '2000s'], ['1990', '1990s'], ['1980', '1980s'], ['0', 'Before 1980']];
   var RATINGS = [[0, 'Any rating'], [6, '6+ on IMDb'], [7, '7+ on IMDb'], [8, '8+ on IMDb']];
   function saveLibFilter() { localStorage.setItem(LIB_KEY, JSON.stringify(libFilter)); }
-  function libFilterOn() { return !!(libFilter.genre || libFilter.years || libFilter.min); }
+  function libFilterOn() { return on('libraryFilters') && !!(libFilter.genre || libFilter.years || libFilter.min); }
   function inYears(year) {
     if (!libFilter.years) return true;
     if (!year) return false;
@@ -133,6 +151,7 @@
     return from === 0 ? year < 1980 : year >= from && year < from + 10;
   }
   function libraryKeeps(id) {
+    if (!on('libraryFilters')) return true;
     var i = info[id];
     if (libFilter.genre && !(i && i[0].indexOf(libFilter.genre) >= 0)) return false;
     if (!inYears(i && i[1])) return false;
@@ -220,6 +239,7 @@
       });
       box.appendChild(bar);
     }
+    bar.classList.toggle('imdbmod-libbar-nofilters', !on('libraryFilters'));
     // Genres of the titles loaded so far (plus the chosen one).
     var genres = {};
     document.querySelectorAll('[class*="library-content"] [class*="meta-items-container"] a[href^="#/detail/"]').forEach(function (link) {
@@ -290,7 +310,15 @@
 
   function addButton() {
     var bar = document.querySelector('[class*="selectable-inputs-container"] > [class*="selectable-inputs-"]');
-    if (!bar || bar.querySelector('.imdbmod-sort')) return;
+    if (!bar) return;
+    var oldSort = bar.querySelector('.imdbmod-sort:not(.imdbmod-watched)');
+    var oldWatched = bar.querySelector('.imdbmod-watched');
+    if (oldSort && !on('discoverSort')) oldSort.remove();
+    if (oldWatched && !on('hideWatched')) oldWatched.remove();
+    if (!oldSort && on('discoverSort')) addSortButton(bar);
+    if (!oldWatched && on('hideWatched')) addWatchedButton(bar);
+  }
+  function addSortButton(bar) {
     var button = document.createElement('div');
     button.className = 'imdbmod-sort';
     button.tabIndex = 0;
@@ -304,8 +332,10 @@
       if (scroller) scroller.scrollTop = 0;
     });
     renderButton(button);
-    bar.appendChild(button);
-
+    var watchedButton = bar.querySelector('.imdbmod-watched');
+    bar.insertBefore(button, watchedButton);              // keep the order: Sort, then Hide watched
+  }
+  function addWatchedButton(bar) {
     var watched = document.createElement('div');
     watched.className = 'imdbmod-sort imdbmod-watched';
     watched.tabIndex = 0;
@@ -326,7 +356,7 @@
   var lastLoadMore = 0;
   function loadMoreIfShort() {
     var scroller = document.querySelector('[class*="discover-content"] [class*="meta-items-container"], [class*="library-content"] > [class*="meta-items-container"]');
-    var filtering = isLibrary() ? libFilterOn() : watchedMode !== 'all';
+    var filtering = isLibrary() ? libFilterOn() : on('hideWatched') && watchedMode !== 'all';
     if (!scroller || !filtering || Date.now() - lastLoadMore < 1500) return;
     if (scroller.scrollHeight - scroller.clientHeight > 400) return;   // Stremio's own threshold
     if (scroller.querySelectorAll('a[href^="#/detail/"]').length > 600) return;   // don't page through a whole catalog
@@ -348,7 +378,7 @@
       if (!poster) return;
 
       var badge = poster.querySelector('.imdbmod-badge');
-      if (rating > 0) {
+      if (rating > 0 && on('badges')) {
         if (!badge) {
           badge = document.createElement('span');
           badge.className = 'imdbmod-badge';
@@ -364,12 +394,12 @@
       var item = link.closest('[class*="meta-items-container"] > *') || link.parentElement;
       var inLibrary = !!link.closest('[class*="library-content"]');
       if (inLibrary) libraryLinks.push(link);
-      var sortable = inLibrary ? libFilter.sort : sortOn && link.closest('[class*="discover-content"]');
+      var sortable = inLibrary ? libFilter.sort && on('libraryFilters') : sortOn && on('discoverSort') && link.closest('[class*="discover-content"]');
       var order = sortable ? (rating > 0 ? String(-Math.round(rating * 10)) : '1') : '';
       if (item.style.order !== order) item.style.order = order;
 
       // Stremio marks watched titles with a check layer on the poster.
-      var filterable = watchedMode !== 'all' && link.closest('[class*="discover-content"]');
+      var filterable = on('hideWatched') && watchedMode !== 'all' && link.closest('[class*="discover-content"]');
       var isWatched = !!link.querySelector('[class*="watched-icon-layer"]');
       var hide = (filterable && (watchedMode === 'hide' ? isWatched : !isWatched)) || (inLibrary && !libraryKeeps(id)) ? 'none' : '';
       if (item.style.display !== hide) item.style.display = hide;
@@ -384,6 +414,7 @@
     scheduled = true;
     requestAnimationFrame(function () { scheduled = false; apply(); });
   }
+  window.addEventListener('imdbmod-features', schedule);
 
   // First run when there was no sign-in to bring over (Stremio wasn't signed in on this
   // Mac, see carryLogin above): tell the user once and offer the login page.

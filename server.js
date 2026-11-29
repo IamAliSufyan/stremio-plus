@@ -70,6 +70,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/__imdb/carry-login') return handleCarryLogin(req, res);
     if (url.pathname.startsWith('/__imdb/downloads/')) return handleDownloads(req, res, url);
     if (url.pathname.startsWith('/__imdb/local/')) return handleLocal(req, res, url);
+    if (url.pathname === '/__imdb/settings') return handleSettings(req, res, url);
     // No service worker: it would cache the UI and keep stale copies around.
     if (/service-worker\.js$|\/sw\.js$/.test(url.pathname)) {
       res.writeHead(404);
@@ -537,6 +538,43 @@ async function handleDownloads(req, res, url) {
   }
 }
 
+// ---- Settings → Stremio Plus ---------------------------------------------------
+// What the page's settings section needs from this Mac: the app version, the downloads
+// folder, and the menu bar icon switch (the icon is a separate program the helper starts).
+
+function appVersion() {
+  try {
+    const plist = fs.readFileSync(path.join(__dirname, '../../Info.plist'), 'utf8');
+    return (/<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)</.exec(plist) || [])[1] || '';
+  } catch (e) {
+    // Run from the source folder (not the app): the version build.sh gives the app.
+    try { return (/^VERSION="([^"]+)"/m.exec(fs.readFileSync(path.join(__dirname, 'build.sh'), 'utf8')) || [])[1] || ''; } catch (err) { return ''; }
+  }
+}
+
+async function handleSettings(req, res, url) {
+  const host = req.headers.host || '';
+  if (req.headers['x-imdbmod'] !== '1' || (host !== '127.0.0.1:' + PORT && host !== 'localhost:' + PORT)) {
+    return sendJson(res, 403, { error: 'forbidden' });
+  }
+  if (req.method === 'POST') {
+    const body = JSON.parse(await readBody(req) || '{}');
+    if (typeof body.menuBarIcon === 'boolean') {
+      const config = readConfig();
+      config.menuBarIcon = body.menuBarIcon;
+      writeConfig(config);
+      if (!body.menuBarIcon && statusIcon) statusIcon.kill();
+      if (body.menuBarIcon && SERVER_KEY) startStatusIcon();
+    }
+  }
+  const config = readConfig();
+  sendJson(res, 200, {
+    version: appVersion(),
+    downloadsDir: folderChosen() ? downloadsDir() : '',
+    menuBarIcon: config.menuBarIcon !== false,
+  });
+}
+
 // ---- Local files -------------------------------------------------------------
 // Videos in the downloads folder and in folders the user adds, shown in the Library and
 // played in Stremio's own player: the page gives the player a link to this helper, which
@@ -755,7 +793,7 @@ async function superviseStreamServer() {
 const STATUS_ICON = path.join(__dirname, 'status-icon');
 let statusIcon = null;
 function startStatusIcon() {
-  if (statusIcon || !fs.existsSync(STATUS_ICON)) return;
+  if (statusIcon || !fs.existsSync(STATUS_ICON) || readConfig().menuBarIcon === false) return;   // switched off in Settings
   statusIcon = spawn(STATUS_ICON, [], { stdio: 'ignore', env: { ...process.env, PORT: String(PORT) } });
   statusIcon.on('exit', () => { statusIcon = null; });
 }

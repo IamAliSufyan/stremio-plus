@@ -8,6 +8,7 @@
   if (window.__imdbFeatures) return;
   window.__imdbFeatures = true;
 
+  function on(name) { return window.imdbmodOn ? window.imdbmodOn(name) : true; }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
   function svg(paths) {
     return '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + paths + '</svg>';
@@ -76,6 +77,13 @@
   function applyRows() {
     var list = boardList();
     if (!list) return;
+    if (!on('homeRows')) {                          // switched off: Stremio's own rows and order
+      list.classList.remove('imdbmod-rows-ordered');
+      boardRows(list).forEach(function (row) { row.removeAttribute('data-imdbmod-rowhidden'); row.style.order = ''; });
+      var edit = list.querySelector(':scope > .imdbmod-rows-edit');
+      if (edit) edit.remove();
+      return;
+    }
     var custom = rowPrefs.order.length > 0;
     list.classList.toggle('imdbmod-rows-ordered', custom);
     boardRows(list).forEach(function (row, i) {
@@ -283,7 +291,7 @@
     var links = route && document.querySelector('[class*="hero-"] > [class*="hero-"] > [class*="links-"]');
     var inner = links && links.parentElement;
     var outer = inner && inner.parentElement;
-    var C = outer && findStremioClasses();
+    var C = outer && on('similar') && findStremioClasses();
     if (!C) { if (old) old.remove(); return; }
     if (old && old.getAttribute('data-id') === route.id && old.parentElement === outer) {
       // Stremio may re-insert its own block after ours: keep the row right under it.
@@ -331,7 +339,7 @@
       if (!picks.length) { row.remove(); return; }
       track.innerHTML = picks.map(function (p) {
         var poster = '<div class="' + C.imageLayer + '">' + (p.m.poster ? '<img class="' + C.image + '" src="' + esc(p.m.poster) + '" alt=" " loading="lazy">' : '') + '</div>' +
-          (p.rating ? '<span class="imdbmod-badge">★ ' + p.rating.toFixed(1) + '</span>' : '') +
+          (p.rating && on('badges') ? '<span class="imdbmod-badge">★ ' + p.rating.toFixed(1) + '</span>' : '') +
           '<div class="' + C.playLayer + '">' + PLAY_ICON.replace('<svg', '<svg class="' + C.play + '"') +
           '<div class="' + C.playOuter + '"></div><div class="' + C.playBack + '"></div></div>';
         return '<div class="' + C.item + ' imdbmod-similar-item"><a class="' + C.link + '" href="#/detail/' + route.type + '/' + esc(p.m.id) + '" title="' + esc(p.m.name) + '">' +
@@ -596,9 +604,236 @@
     '.imdbmod-local-grid { flex: 1; min-height: 0; }',
     '.imdbmod-local-noposter { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%;',
     '  background: var(--overlay-color, rgba(255,255,255,.05)); color: var(--foreground-color-primary, #fff); opacity: .5; }',
-    '.imdbmod-local-noposter svg { width: 30%; height: auto; }'
+    '.imdbmod-local-noposter svg { width: 30%; height: auto; }',
+    // Settings: our page takes the place of the Interface page Stremio shows for our address.
+    '.imdbmod-settings-on [class*="settings-content"] [class*="pane-"] > :not(.imdbmod-settings-page) { display: none !important; }'
   ].join('\n');
   document.documentElement.appendChild(style);
+
+  // ---- Settings: a Stremio Plus group with "Features" and "About" -----------------------
+  // Stremio shows its Interface page for a settings address it doesn't know, so on our two
+  // addresses we hide that page and show ours in its place, built from the same components:
+  // the class names come from Stremio's live page and stylesheets (they carry a build hash).
+
+  var REPO = 'https://github.com/IamAliSufyan/stremio-plus';
+  var SUPPORT_URL = '';                            // "Buy the developer a coffee" link; the row shows once it's set
+  var SETTINGS_PAGES = { 'stremio-plus': 'Features', 'stremio-plus-about': 'About' };
+  var FEATURE_GROUPS = [
+    { title: 'Ratings', rows: [
+      ['badges', 'IMDb rating on posters', 'A ★ rating on posters on the Board, Discover, Library and Search, and in More like this.'],
+      ['discoverSort', 'Sort by IMDb in Discover', "A button next to Discover's filters that puts the highest rated titles first."]] },
+    { title: 'Discover and Library', rows: [
+      ['hideWatched', 'Hide watched in Discover', 'A button in Discover that hides watched titles, or shows only them.'],
+      ['libraryFilters', 'Library filters', 'Genre, decade and IMDb rating filters in the Library, and Sort by IMDb.'],
+      ['localFiles', 'Local files in the Library', "Videos you downloaded and folders you add, played in Stremio's player."]] },
+    { title: 'Board and title pages', rows: [
+      ['homeRows', 'Edit home rows', "Hide and reorder the Board's rows (Edit home rows, at the end of the Board). When off, the Board shows Stremio's own rows and order."],
+      ['similar', 'More like this', 'A row of similar titles on every movie and series page.']] },
+    { title: 'Sources', rows: [
+      ['sourceTools', 'Sort, filters and icons', 'Sort by, Filters and a search box above the sources list, with seeders, size and source shown as icons.'],
+      ['sourceDownload', 'Download button on each source', 'Download a source without playing it first.'],
+      ['seasonDownload', 'Download a whole season', "A button in a series' season bar that downloads every episode, one at a time."]] },
+    { title: 'Player', rows: [
+      ['playerDownload', 'Download button in the player', "Downloads the video you're watching."],
+      ['audio', 'Audio delay and night mode', "A button in the player's bottom bar, in Stremio's Mac app."]] },
+  ];
+  var helperSettings = null;                        // { version, downloadsDir, menuBarIcon } from the helper
+
+  function settingsPage() {
+    var m = /^#\/settings\/([\w-]+)/.exec(location.hash);
+    return m && SETTINGS_PAGES[m[1]] ? m[1] : '';
+  }
+
+  var settingsClasses = null;
+  function findSettingsClasses() {
+    if (settingsClasses) return settingsClasses;
+    var nav = document.querySelector('nav[class*="menu-"]');
+    var group = nav && nav.querySelector(':scope > [class*="group-"]');
+    var item = group && group.querySelector('a[class*="item-"]');
+    var pane = document.querySelector('[class*="settings-content"] [class*="pane-"]');
+    var page = pane && pane.querySelector('[class*="page-container-"]');
+    var row = page && page.querySelector('[class*="row-"][data-row]');
+    var toggle = page && page.querySelector('[role="switch"][class*="toggle-container-"]');
+    function cls(el, prefix) {
+      var m = el && new RegExp('(?:^|\\s)(' + prefix + '-[\\w-]{5})(?=\\s|$)').exec(el.className);
+      return m ? m[1] : '';
+    }
+    if (!item) return null;
+    var navC = {
+      group: cls(group, 'group'), groupLabel: cls(group.querySelector('[class*="label-"]'), 'label'),
+      item: cls(item, 'item'), itemLabel: cls(item.querySelector('[class*="item-label-"]'), 'item-label'),
+      itemIcon: item.querySelector('svg') ? item.querySelector('svg').getAttribute('class') : '',
+      button: cls(item, 'button-container'),
+      selected: cls(nav && nav.querySelector('a[aria-current="page"]'), 'selected'),
+    };
+    // The page parts are only on Stremio's Interface page (shown under our addresses too).
+    if (!(page && row && toggle && navC.selected)) return navC;
+    var text = row.querySelector('[class*="text-"]');
+    var C = Object.assign(navC, {
+      pageContainer: cls(page, 'page-container'), page: cls(page.firstElementChild, 'page'),
+      head: cls(page.querySelector('[class*="head-"]'), 'head'), h1: cls(page.querySelector('h1'), 'title'),
+      scope: cls(page.querySelector('[class*="head-"] [class*="scope-"]'), 'scope'),
+      section: cls(page.querySelector('section'), 'group'), heading: cls(page.querySelector('section > [class*="heading-"]'), 'heading'),
+      h2: cls(page.querySelector('section h2'), 'title'), card: cls(page.querySelector('[class*="card-"]'), 'card'),
+      row: cls(row, 'row'), rowHeading: cls(row.querySelector('[class*="heading-"]'), 'heading'),
+      text: cls(text, 'text'), label: cls(row.querySelector('[class*="label-"]'), 'label'),
+      control: cls(row.querySelector('[class*="control-"]'), 'control'),
+      toggle: cls(toggle, 'toggle-container'), toggleKnob: cls(toggle.firstElementChild, 'toggle'),
+    });
+    // The rest isn't on the Interface page: read it from Stremio's stylesheets.
+    var rules = [];
+    function walk(list) {
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].selectorText) rules.push(list[i]);
+        else if (list[i].cssRules) walk(list[i].cssRules);
+      }
+    }
+    for (var s = 0; s < document.styleSheets.length; s++) { try { walk(document.styleSheets[s].cssRules); } catch (e) {} }
+    var all = rules.map(function (r) { return r.selectorText; }).join('\n');
+    var H = '([\\w-]{5})(?![\\w-])';
+    function grab(re) { var m = new RegExp(re).exec(all); return m ? m.slice(1) : []; }
+    var d = grab('\\.' + C.text + ' \\.description-' + H);
+    var link = grab('\\.link-row-' + H + ' \\.icon-' + H + ' \\.svg-' + H);
+    var rb = grab('\\.row-button-' + H + '\\.primary-' + H);
+    var thin = grab('\\.' + C.row + '\\.thin-' + H);
+    var value = rules.filter(function (r) { return /^\.value-[\w-]{5}$/.test(r.selectorText) && /tabular-nums/.test(r.style.cssText); })[0];
+    C.description = d[0] ? 'description-' + d[0] : '';
+    C.linkRow = link[0] ? 'link-row-' + link[0] : ''; C.linkIcon = link[1] ? 'icon-' + link[1] : ''; C.linkSvg = link[2] ? 'svg-' + link[2] : '';
+    C.rowButton = rb[0] ? 'row-button-' + rb[0] : ''; C.primary = rb[1] ? 'primary-' + rb[1] : '';
+    C.thin = thin[0] ? 'thin-' + thin[0] : '';
+    C.value = value ? value.selectorText.slice(1) : '';
+    C.complete = true;
+    settingsClasses = C;
+    return C;
+  }
+
+  // Stremio's own icons for the menu (Plus) and the "opens in a new tab" mark.
+  var PLUS_MENU_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><path d="M12 8v8M8 12h8"/></svg>';
+  var INFO_MENU_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>';
+  var EXTERNAL_ICON = '<svg viewBox="0 0 512 512"><path d="M372.1 225.6v150.7c0 4.75-.92 9.45-2.75 13.86a35.9 35.9 0 0 1-7.85 11.74 36.1 36.1 0 0 1-11.73 7.85 36.3 36.3 0 0 1-13.87 2.75H118.8c-4.75 0-9.46-.93-13.86-2.75a36.23 36.23 0 0 1-19.59-19.6c-1.82-4.4-2.75-9.1-2.75-13.85V159.2c0-4.76.93-9.46 2.75-13.86 1.82-4.39 4.48-8.38 7.85-11.74 3.36-3.37 7.35-6.03 11.74-7.85 4.4-1.82 9.11-2.75 13.86-2.75h151.5M328.71 65.2H429.9v101.19M221.6 263.7 420.11 84.99" style="stroke:currentcolor;stroke-linecap:round;stroke-linejoin:round;stroke-width:39.699;fill:none"/></svg>';
+
+  function settingsRow(C, id, label, desc, control, extra) {
+    return '<div class="' + C.row + (extra ? ' ' + extra : '') + '" data-row="' + id + '"><div class="' + C.rowHeading + '"><div class="' + C.text + '">' +
+      '<div class="' + C.label + '">' + esc(label) + '</div>' + (desc ? '<div class="' + C.description + '">' + esc(desc) + '</div>' : '') +
+      '</div></div><div class="' + C.control + '">' + control + '</div></div>';
+  }
+  function settingsToggle(C, key, label, isOn) {
+    return '<div tabindex="0" role="switch" aria-checked="' + isOn + '" aria-label="' + esc(label) + '" data-feature="' + key + '" class="' +
+      C.toggle + (isOn ? ' checked' : '') + ' ' + C.button + '"><div class="' + C.toggleKnob + '"></div></div>';
+  }
+  function settingsSection(C, title, inner) {
+    return '<section class="' + C.section + '" aria-label="' + esc(title) + '"><div class="' + C.heading + '"><h2 class="' + C.h2 + '">' + esc(title) +
+      '</h2></div><div class="' + C.card + '">' + inner + '</div></section>';
+  }
+  function linkRow(C, label, href) {
+    return '<a tabindex="0" title="' + esc(label) + '" target="_blank" rel="noopener" class="' + C.linkRow + ' ' + C.button + '" href="' + esc(href) + '">' +
+      '<div>' + esc(label) + '</div><div class="' + C.linkIcon + '" role="img" aria-label="Opens in a new tab">' + EXTERNAL_ICON.replace('<svg', '<svg class="' + C.linkSvg + '"') + '</div></a>';
+  }
+
+  function settingsHtml(C, which) {
+    var hs = helperSettings || {};
+    var head = '<div class="' + C.head + '"><h1 class="' + C.h1 + '">' + (which === 'stremio-plus' ? 'Stremio Plus' : 'About Stremio Plus') + '</h1>' +
+      (which === 'stremio-plus' && C.scope ? '<p class="' + C.scope + '">Saved on this Mac</p>' : '') + '</div>';
+    if (which === 'stremio-plus') {
+      var groups = FEATURE_GROUPS.map(function (g) {
+        return settingsSection(C, g.title, g.rows.map(function (r) {
+          return settingsRow(C, r[0], r[1], r[2], settingsToggle(C, r[0], r[1], on(r[0])));
+        }).join(''));
+      }).join('');
+      var folder = hs.downloadsDir ? String(hs.downloadsDir).replace(/^\/Users\/[^/]+/, '~') : '';
+      groups += settingsSection(C, 'Downloads',
+        settingsRow(C, 'folder', 'Download folder', folder || "You choose it on your first download.",
+          '<div tabindex="0" role="button" data-action="folder" class="' + C.rowButton + ' ' + C.button + '"><div>' + (folder ? 'Change' : 'Choose') + '</div></div>') +
+        settingsRow(C, 'menuBarIcon', 'Menu bar icon', 'Shows play, pause and download progress in the Mac menu bar.',
+          settingsToggle(C, 'menuBarIcon', 'Menu bar icon', hs.menuBarIcon !== false)));
+      return head + groups;
+    }
+    var about = settingsSection(C, 'Stremio Plus',
+      settingsRow(C, 'intro', 'Made by IamAliSufyan',
+        'A free, open-source mod for the Stremio app on macOS: IMDb ratings, downloads, local files and better source lists. Not made by or connected with Stremio.', '') +
+      settingsRow(C, 'version', 'Version', '', '<div class="' + C.value + '">' + esc(hs.version || '') + '</div>', C.thin));
+    var links = settingsSection(C, 'Links', linkRow(C, 'Source code on GitHub', REPO) + linkRow(C, "What's new", REPO + '/releases') +
+      linkRow(C, 'Report a problem', REPO + '/issues/new'));
+    var support = SUPPORT_URL ? settingsSection(C, 'Support', linkRow(C, 'Buy the developer a coffee', SUPPORT_URL)) : '';
+    return head + about + links + support;
+  }
+
+  function loadHelperSettings(body) {
+    return fetch('/__imdb/settings', { method: body ? 'POST' : 'GET', headers: { 'x-imdbmod': '1', 'content-type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined }).then(function (r) { return r.json(); })
+      .then(function (d) { if (d && 'version' in d) helperSettings = d; schedule(); }, function () {});
+  }
+
+  function addSettings() {
+    var nav = document.querySelector('nav[class*="menu-"]');
+    var ours = document.querySelector('.imdbmod-settings-group');
+    if (!/^#\/settings/.test(location.hash) || !nav) {
+      document.documentElement.classList.remove('imdbmod-settings-on');
+      return;
+    }
+    var C = findSettingsClasses();
+    if (!C || !C.selected && !settingsClasses) return;
+    if (!ours || ours.parentElement !== nav) {
+      if (ours) ours.remove();
+      ours = document.createElement('div');
+      ours.className = C.group + ' imdbmod-settings-group';
+      ours.innerHTML = '<div class="' + C.groupLabel + '">Stremio Plus</div>' +
+        [['stremio-plus', 'Features', PLUS_MENU_ICON], ['stremio-plus-about', 'About', INFO_MENU_ICON]].map(function (p) {
+          return '<a tabindex="0" title="' + p[1] + '" class="' + C.item + ' ' + C.button + '" href="#/settings/' + p[0] + '" data-page="' + p[0] + '">' +
+            p[2].replace('<svg', '<svg class="' + C.itemIcon + '"') + '<div class="' + C.itemLabel + '">' + p[1] + '</div></a>';
+        }).join('');
+      var first = nav.querySelector(':scope > [class*="group-"]');
+      nav.insertBefore(ours, first ? first.nextElementSibling : null);   // right after Preferences
+    }
+    var which = settingsPage();
+    document.documentElement.classList.toggle('imdbmod-settings-on', !!which);
+    // Selected item: ours on our pages, Stremio's own otherwise.
+    ours.querySelectorAll('a[data-page]').forEach(function (a) {
+      var sel = a.getAttribute('data-page') === which;
+      a.classList.toggle(C.selected, sel);
+      if (sel) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    });
+    nav.querySelectorAll('a[aria-current="page"]:not([data-page])').forEach(function (a) {
+      if (!which) return;
+      a.classList.remove(C.selected);
+      a.removeAttribute('aria-current');
+    });
+    var pane = document.querySelector('[class*="settings-content"] [class*="pane-"]');
+    var page = pane && pane.querySelector('.imdbmod-settings-page');
+    if (!which || !pane || !C.complete) { if (page) page.remove(); return; }
+    if (!helperSettings) { helperSettings = {}; loadHelperSettings(); }
+    if (!page) {
+      page = document.createElement('div');
+      page.className = C.pageContainer + ' imdbmod-settings-page';
+      page.innerHTML = '<div class="' + C.page + '"></div>';
+      page.addEventListener('click', onSettingsClick);
+      page.addEventListener('keydown', function (e) {
+        var t = e.target.closest('[data-feature], [data-action]');
+        if (t && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); t.click(); }
+      });
+      pane.appendChild(page);
+    }
+    var html = settingsHtml(C, which);
+    var inner = page.firstElementChild;
+    if (inner.getAttribute('data-html') !== html) {
+      inner.setAttribute('data-html', html);
+      inner.innerHTML = html;
+      if (page.getAttribute('data-page') !== which) { page.setAttribute('data-page', which); page.scrollTop = 0; }
+    }
+  }
+
+  function onSettingsClick(e) {
+    var sw = e.target.closest('[data-feature]');
+    if (sw) {
+      var key = sw.getAttribute('data-feature');
+      if (key === 'menuBarIcon') return loadHelperSettings({ menuBarIcon: sw.getAttribute('aria-checked') !== 'true' });
+      window.imdbmodSetFeature(key, !on(key));
+      return schedule();
+    }
+    if (e.target.closest('[data-action="folder"]') && window.imdbmodChooseDownloadsFolder) {
+      window.imdbmodChooseDownloadsFolder().then(function () { loadHelperSettings(); });
+    }
+  }
 
   // ---- Library: local files ----------------------------------------------------------
   // A "Local files" switch in the Library bar shows the videos in the downloads folder and in
@@ -794,6 +1029,13 @@
   function addLocalFiles() {
     var content = isLibrary() && document.querySelector('[class*="library-content"]');
     var bar = content && content.querySelector('.imdbmod-libbar');
+    if (bar && !on('localFiles')) {                 // switched off in Settings
+      var b = bar.querySelector('[data-local]');
+      var v = content.querySelector('.imdbmod-local');
+      if (b) b.remove();
+      if (v) v.remove();
+      bar = null;
+    }
     document.documentElement.classList.toggle('imdbmod-local-on', !!(bar && localOn));
     if (!bar) return;
     var button = bar.querySelector('[data-local]');
@@ -876,17 +1118,23 @@
       if (isBoard()) applyRows();
       addSimilarRow();
       addLocalFiles();
-      if (isPlayer()) addAudioButton(); else if (popover) closeAudio();
+      addSettings();
+      if (isPlayer() && on('audio')) addAudioButton();
+      else {
+        if (popover) closeAudio();
+        document.querySelectorAll('.imdbmod-audio-btn').forEach(function (b) { b.remove(); });
+      }
     });
   }
   function start() {
     new MutationObserver(function (mutations) {
       for (var i = 0; i < mutations.length; i++) {
         var t = mutations[i].target;
-        if (!(t.closest && t.closest('.imdbmod-modal, .imdbmod-audio, .imdbmod-rows-edit, .imdbmod-similar-row, .imdbmod-audio-btn, .imdbmod-local'))) return schedule();
+        if (!(t.closest && t.closest('.imdbmod-modal, .imdbmod-audio, .imdbmod-rows-edit, .imdbmod-similar-row, .imdbmod-audio-btn, .imdbmod-local, .imdbmod-settings-page, .imdbmod-settings-group'))) return schedule();
       }
     }).observe(document.body, { childList: true, subtree: true });
     window.addEventListener('hashchange', schedule);
+    window.addEventListener('imdbmod-features', schedule);
     schedule();
   }
   if (document.body) start();

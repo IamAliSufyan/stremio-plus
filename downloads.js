@@ -137,6 +137,8 @@
     }, function (err) { toast(err.message); refresh(); return null; });
   }
 
+  window.imdbmodChooseDownloadsFolder = chooseFolder;   // Settings → Stremio Plus (features.js)
+
   // ---- Stremio's own "Download video" menu item → our downloader ------------
 
   function unwrap(url) {
@@ -244,9 +246,10 @@
   }
 
   function addSourceButtons() {
+    var on = window.imdbmodOn || function () { return true; };
     sourceRows().forEach(function (row) {
-      tidyDescription(row);
-      var url = sources.links[row.getAttribute('href')] || null;
+      if (on('sourceTools')) tidyDescription(row); else untidyDescription(row);
+      var url = on('sourceDownload') && sources.links[row.getAttribute('href')] || null;
       var button = row.querySelector(':scope > .imdbmod-dl-source');
       if (!url) { if (button) button.remove(); return; }
       if (!button) {
@@ -598,6 +601,13 @@
       if (text) html += '<span class="imdbmod-sr-chip" title="' + icon[1] + '">' + icon[0] + esc(text) + '</span>';
     }
     return '<div class="imdbmod-sr-chips">' + html + '</div>';
+  }
+
+  function untidyDescription(row) {
+    var mine = row.querySelector('.imdbmod-sr-desc');
+    if (mine) mine.remove();
+    var desc = row.querySelector('[data-imdbmod-hidden]');
+    if (desc) desc.removeAttribute('data-imdbmod-hidden');
   }
 
   function tidyDescription(row) {
@@ -1323,9 +1333,22 @@
     requestAnimationFrame(function () {
       scheduled = false;
       addNavButtons();
-      if (isPlayer()) addPlayerButton();
-      if (isDetail()) { addSourceButtons(); addSortMenu(); addSeasonButton(); }
+      // Feature switches (Settings → Stremio Plus): remove what's been turned off.
+      var on = window.imdbmodOn || function () { return true; };
+      if (isPlayer() && on('playerDownload')) addPlayerButton(); else removeAll('.imdbmod-dl-player');
+      if (isDetail()) {
+        addSourceButtons();
+        if (on('sourceTools')) addSortMenu(); else removeSourceTools();
+        if (on('seasonDownload')) addSeasonButton(); else removeAll('.imdbmod-dl-seasonbtn');
+      }
     });
+  }
+  window.addEventListener('imdbmod-features', schedule);
+  function removeAll(selector) { document.querySelectorAll(selector).forEach(function (el) { el.remove(); }); }
+  // Source list back to Stremio's own: no sort or filters, rows in the addon's order.
+  function removeSourceTools() {
+    removeAll('.imdbmod-srcsort, .imdbmod-srcfilter');
+    sourceRows().forEach(function (row) { row.style.order = ''; row.removeAttribute('data-imdbmod-filtered'); });
   }
   function start() {
     new MutationObserver(function (mutations) {
