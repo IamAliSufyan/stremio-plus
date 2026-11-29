@@ -32,7 +32,7 @@
 
 ## Install
 
-Stremio Plus works with **Stremio 5** for macOS. The installer below installs Stremio too if it isn't on your Mac yet; for the terminal method, [download Stremio](https://www.stremio.com/downloads) first. Choose one of the two methods below.
+Stremio Plus works with **Stremio 5** for macOS. Both methods below install Stremio too if it isn't on your Mac yet. Choose one of the two methods below.
 
 ### Option 1: Download the installer (easiest)
 
@@ -53,7 +53,7 @@ cd stremio-plus
 ./install.sh
 ```
 
-This builds **Stremio Plus.app**, puts it in Applications and sets everything up. It also creates the installer in `build/Stremio-Plus.pkg`.
+If Stremio isn't on your Mac, this first installs it the same way the installer does (from Stremio's official server, checked first). It then builds **Stremio Plus.app**, puts it in Applications and sets everything up. It also creates the installer in `build/Stremio-Plus.pkg`.
 
 ### After installing
 
