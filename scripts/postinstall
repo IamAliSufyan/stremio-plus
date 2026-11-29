@@ -1,0 +1,18 @@
+#!/bin/bash
+# Runs (as root) when the Stremio-Plus.pkg installer finishes. Does the first run for the
+# person signed in at the Mac, so they don't have to open Stremio Plus themselves:
+# installs the background watcher, then opens Stremio Plus once, which sets everything
+# else up and starts Stremio with the mod.
+APP="/Applications/Stremio Plus.app"
+USER_NAME=$(stat -f %Su /dev/console)
+USER_ID=$(id -u "$USER_NAME" 2>/dev/null)
+[[ -n "$USER_ID" && "$USER_NAME" != "root" ]] || exit 0     # nobody signed in (e.g. remote install)
+
+as_user() { launchctl asuser "$USER_ID" sudo -u "$USER_NAME" -H "$@"; }
+
+# An update: stop the old helper so the new one starts (as the terminal installer does).
+pkill -f "helper/server.js --exit-with-stremio" 2>/dev/null || true
+
+as_user /bin/bash "$APP/Contents/Resources/install-watcher.sh" "$APP" || true
+as_user /usr/bin/open "$APP" || true
+exit 0

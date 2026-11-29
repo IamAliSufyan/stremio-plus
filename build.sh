@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds build/Stremio Plus.app and build/Stremio-Plus.dmg.
+# Builds build/Stremio Plus.app and the installer build/Stremio-Plus.pkg.
 # The app icon is made from the Stremio app installed on this Mac (Stremio's
 # icon + a plus badge), so Stremio must be installed to build with the icon.
 set -euo pipefail
@@ -84,13 +84,31 @@ PLIST="$APP/Contents/Info.plist"
 # 5. Ad-hoc signature (needed after editing the bundle)
 codesign --force --deep --sign - "$APP"
 
-# 6. DMG with an Applications shortcut for drag-to-install
-STAGE="build/dmg"
-mkdir -p "$STAGE"
-cp -R "$APP" "$STAGE/"
-ln -s /Applications "$STAGE/Applications"
-hdiutil create -quiet -volname "$NAME" -srcfolder "$STAGE" -ov -format UDZO "build/Stremio-Plus.dmg"
+# 6. Installer package: puts the app in Applications, then its postinstall script does the
+#    first run (background watcher, then opens Stremio Plus), so nothing has to be opened by hand.
+#    pkgbuild would store macOS's file labels (com.apple.provenance, which can't be removed)
+#    as stray "._" files, so the payload and scripts are packed with cpio and put together
+#    with xar, using the package info pkgbuild writes.
+STAGE="build/pkg"
+mkdir -p "$STAGE/root/Applications" "$STAGE/scripts" "$STAGE/flat"
+cp -R "$APP" "$STAGE/root/Applications/"
+cp scripts/postinstall "$STAGE/scripts/postinstall"
+chmod +x "$STAGE/scripts/postinstall"
+pkgbuild --analyze --root "$STAGE/root" "$STAGE/component.plist" >/dev/null
+# Always install to /Applications, even if another copy of the app exists elsewhere.
+/usr/libexec/PlistBuddy -c "Set :0:BundleIsRelocatable false" "$STAGE/component.plist"
+pkgbuild --quiet --root "$STAGE/root" --component-plist "$STAGE/component.plist" --scripts "$STAGE/scripts" \
+  --identifier "$BUNDLE_ID.pkg" --version "$VERSION" --install-location / "$STAGE/pkgbuild.pkg"
+pkgutil --expand "$STAGE/pkgbuild.pkg" "$STAGE/expanded"
+FILES=$(cd "$STAGE/root" && find . | wc -l | tr -d ' ')
+sed -E "s/numberOfFiles=\"[0-9]+\"/numberOfFiles=\"$FILES\"/" "$STAGE/expanded/PackageInfo" > "$STAGE/flat/PackageInfo"
+(cd "$STAGE/root" && find . | cpio -o --format odc --owner 0:0 2>/dev/null | gzip -9 -c) > "$STAGE/flat/Payload"
+(cd "$STAGE/scripts" && find . | cpio -o --format odc --owner 0:0 2>/dev/null | gzip -9 -c) > "$STAGE/flat/Scripts"
+lsbom "$STAGE/expanded/Bom" | grep -v '/\._' > "$STAGE/bom.txt"   # pkgbuild's file list, owners included, minus "._"
+mkbom -i "$STAGE/bom.txt" "$STAGE/flat/Bom"
+(cd "$STAGE/flat" && xar --compression none -cf ../app.pkg Bom PackageInfo Payload Scripts)
+productbuild --quiet --package "$STAGE/app.pkg" "build/Stremio-Plus.pkg"
 rm -rf "$STAGE"
 
 echo "Built: $APP"
-echo "Built: build/Stremio-Plus.dmg"
+echo "Built: build/Stremio-Plus.pkg"

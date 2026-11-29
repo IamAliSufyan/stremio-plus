@@ -9,7 +9,7 @@
 ▶️ [Watch the full-quality video (MP4, 13 s)](docs/media/stremio-imdb-demo.mp4)
 
 > [!NOTE]
-> **Set it up once, then just open Stremio.** After you open Stremio Plus the first time, Stremio always opens with the mod, however you open it: Dock, Launchpad, Spotlight, Finder or a `stremio://` link. You don't need the Stremio Plus icon again.
+> **Install it, then just open Stremio.** Once Stremio Plus is installed, Stremio always opens with the mod, however you open it: Dock, Launchpad, Spotlight, Finder or a `stremio://` link. You never need to open Stremio Plus yourself.
 
 ## What you get
 
@@ -26,7 +26,7 @@
 - **Menu bar icon.** While you watch or download, a small icon in the menu bar shows play, pause or a buffering spinner, with a progress ring for downloads. Click it for the download list. It disappears when nothing is happening.
 - **Download button in the player.** One click in the player's bottom bar starts the download, with no browser tab, and a progress ring shows how far it is. Click it again to jump to that download. Stremio's own **Download video** menu item does the same.
 - **Downloads manager inside Stremio.** A ⬇ button in the top bar of every tab (animated while something downloads) opens your downloads with progress, speed and time left, plus pause, resume, cancel, Play and Show in Finder. **Downloads keep going after you close Stremio.** The first time you download, you choose where files are saved; change it any time with **Change** (new downloads go to the new folder; ones in progress finish where they started).
-- **Works from the normal Stremio icon.** After setup, open Stremio as usual (Dock, Launchpad, Spotlight) and the mod loads by itself. `stremio://` links open with the mod too. If Stremio is in your Dock, Stremio Plus offers once to take its place there, so Stremio starts with the mod straight away.
+- **Works from the normal Stremio icon.** Once installed, open Stremio as usual (Dock, Launchpad, Spotlight) and the mod loads by itself. `stremio://` links open with the mod too. If Stremio is in your Dock, Stremio Plus offers once to take its place there, so Stremio starts with the mod straight away.
 - **You can tell it's modded.** While the mod is installed, Stremio shows the Stremio Plus icon (Stremio's icon with a plus badge) in the Dock and Finder.
 - **Safe and easy to undo.** Stremio's code and signature are never modified (the icon is a standard Finder custom icon), and ratings come from data Stremio already loads. No API keys, no accounts, nothing sent anywhere.
 
@@ -34,13 +34,12 @@
 
 You need **Stremio 5** for macOS in your Applications folder ([download Stremio](https://www.stremio.com/downloads)). Choose one of the two methods below.
 
-### Option 1: Download the DMG (easiest)
+### Option 1: Download the installer (easiest)
 
-1. Download **Stremio-Plus.dmg** from the [latest release](https://github.com/IamAliSufyan/stremio-plus/releases/latest).
-2. Open it and drag **Stremio Plus** into **Applications**.
-3. Open **Stremio Plus** from Applications **once**. That's the only time you need it: from then on, Stremio opens with the mod by itself. macOS may block it the first time because it isn't notarized by Apple. If it does, right-click the app and choose **Open**, or go to **System Settings → Privacy & Security → Open Anyway**.
+1. Download **Stremio-Plus.pkg** from the [latest release](https://github.com/IamAliSufyan/stremio-plus/releases/latest).
+2. Open it and click through the installer. macOS may block it because it isn't notarized by Apple. If it does, go to **System Settings → Privacy & Security** and click **Open Anyway**.
 
-If Stremio isn't installed (or is older than version 5), the app shows a **Download Stremio** button that opens the official download page.
+When the installer finishes, Stremio opens with the mod. If Stremio isn't installed (or is older than version 5), you get a **Download Stremio** button that opens the official download page instead.
 
 ### Option 2: Install from the terminal
 
@@ -52,11 +51,11 @@ cd stremio-plus
 ./install.sh
 ```
 
-This builds **Stremio Plus.app**, puts it in Applications and sets everything up. It also creates the DMG in `build/Stremio-Plus.dmg`.
+This builds **Stremio Plus.app**, puts it in Applications and sets everything up. It also creates the installer in `build/Stremio-Plus.pkg`.
 
 ### After installing
 
-After the first launch you don't need the Stremio Plus icon any more: **open Stremio the way you always do and it opens with the mod automatically**, signed in with your Stremio account. This keeps working after restarting your Mac.
+**Open Stremio the way you always do and it opens with the mod automatically**, signed in with your Stremio account. This keeps working after restarting your Mac.
 
 ## How to use it
 
@@ -101,7 +100,7 @@ If you installed from the terminal:
 ./install.sh --uninstall
 ```
 
-If you installed from the DMG, drag **Stremio Plus** from Applications to the Trash. Within a few seconds, the background helper puts Stremio's original icon back, gives Stremio its Dock place and `stremio://` links back, and stops itself. To also remove its small login item:
+If you used the installer, drag **Stremio Plus** from Applications to the Trash (macOS asks for your password). Within a few seconds, the background helper puts Stremio's original icon back, gives Stremio its Dock place and `stremio://` links back, and stops itself. To also remove its small login item:
 
 ```bash
 launchctl bootout gui/$(id -u)/io.github.iamalisufyan.stremio-plus.watcher; rm ~/Library/LaunchAgents/io.github.iamalisufyan.stremio-plus.watcher.plist

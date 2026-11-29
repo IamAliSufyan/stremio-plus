@@ -28,7 +28,7 @@ on launchStremio(linkURL)
 	if stremioPath is "" then
 		display dialog "Stremio is not installed on this Mac." & return & return & ¬
 			"Stremio Plus adds features to the Stremio app, so Stremio needs to be installed first." & return & return & ¬
-			"Download and install Stremio, then open Stremio Plus again." buttons {"Cancel", "Download Stremio"} ¬
+			"Download and install Stremio, then open Stremio: it opens with the mod." buttons {"Cancel", "Download Stremio"} ¬
 			default button "Download Stremio" cancel button "Cancel" with title "Stremio Plus" with icon caution
 		open location downloadURL
 		return
@@ -38,7 +38,7 @@ on launchStremio(linkURL)
 	set majorVersion to (do shell script "echo " & quoted form of stremioVersion & " | cut -d. -f1") as integer
 	if majorVersion < 5 then
 		display dialog "Stremio Plus needs Stremio 5 or newer. This Mac has Stremio " & stremioVersion & "." & return & return & ¬
-			"Download the latest Stremio, then open Stremio Plus again." buttons {"Cancel", "Download Stremio"} ¬
+			"Download the latest Stremio, then open Stremio: it opens with the mod." buttons {"Cancel", "Download Stremio"} ¬
 			default button "Download Stremio" cancel button "Cancel" with title "Stremio Plus" with icon caution
 		open location downloadURL
 		return
