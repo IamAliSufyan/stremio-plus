@@ -225,6 +225,8 @@
   function updatePlayerButton(button) {
     button = button || document.querySelector('.imdbmod-dl-player');
     if (!button) return;
+    // A file from the Library's Local files is already on this Mac: nothing to download.
+    button.style.display = current && /\/__imdb\/local\/file\//.test(current.url || '') ? 'none' : '';
     setRingState(button, current && current.url);
   }
 
@@ -1076,6 +1078,10 @@
       folderNote = false;
       renderPanel();
       return chooseFolder();
+    }
+    // Play: in Stremio's own player (features.js), not in another app.
+    if (action === 'open' && window.imdbmodPlayDownload) {
+      return window.imdbmodPlayDownload(id).then(closePanel, function (err) { toast(err.message); });
     }
     var op = { pause: 'pause', resume: 'resume', cancel: 'remove', delete: 'remove', reveal: 'reveal', open: 'open', folder: 'folder' }[action];
     if (!op) return;

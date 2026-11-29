@@ -69,6 +69,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === '/__imdb/carry-login') return handleCarryLogin(req, res);
     if (url.pathname.startsWith('/__imdb/downloads/')) return handleDownloads(req, res, url);
+    if (url.pathname.startsWith('/__imdb/local/')) return handleLocal(req, res, url);
     // No service worker: it would cache the UI and keep stale copies around.
     if (/service-worker\.js$|\/sw\.js$/.test(url.pathname)) {
       res.writeHead(404);
@@ -234,7 +235,7 @@ async function filePathFor(id) {
 }
 
 // Native folder picker (runs on this Mac, shown in front of Stremio).
-function chooseFolder(current) {
+function chooseFolder(current, prompt) {
   return new Promise((resolve, reject) => {
     const script = [
       'on run argv',
@@ -244,7 +245,7 @@ function chooseFolder(current) {
       'end run',
     ].join('\n');
     const start = current && fs.existsSync(current) ? current : os.homedir();
-    const prompt = folderChosen() ? 'Choose a new folder for Stremio downloads' : 'Choose where Stremio saves your downloads';
+    prompt = prompt || (folderChosen() ? 'Choose a new folder for Stremio downloads' : 'Choose where Stremio saves your downloads');
     execFile('/usr/bin/osascript', ['-e', script, start, prompt], { timeout: 10 * 60 * 1000 }, (err, out) => {
       if (err) return /-128|cancel/i.test(String(err.message)) ? resolve('') : reject(new Error('Couldn\'t open the folder picker.'));
       resolve(String(out).trim().replace(/\/$/, ''));
@@ -533,6 +534,154 @@ async function handleDownloads(req, res, url) {
     sendJson(res, 404, { error: 'unknown action' });
   } catch (err) {
     sendJson(res, 502, { error: err.message });
+  }
+}
+
+// ---- Local files -------------------------------------------------------------
+// Videos in the downloads folder and in folders the user adds, shown in the Library and
+// played in Stremio's own player: the page gives the player a link to this helper, which
+// sends the file (with seeking). The links carry a random key kept in the config, so other
+// websites can't read the user's files through the helper.
+
+const VIDEO_TYPES = { mp4: 'video/mp4', m4v: 'video/mp4', mkv: 'video/x-matroska', webm: 'video/webm',
+  mov: 'video/quicktime', avi: 'video/x-msvideo', wmv: 'video/x-ms-wmv', flv: 'video/x-flv',
+  ts: 'video/mp2t', m2ts: 'video/mp2t', mpg: 'video/mpeg', mpeg: 'video/mpeg', ogv: 'video/ogg', '3gp': 'video/3gpp' };
+const MAX_LOCAL_FILES = 5000;
+let localFiles = new Map();                       // id -> full path, from the last scan
+
+function localKey() {
+  const config = readConfig();
+  if (!config.localKey) { config.localKey = require('crypto').randomBytes(16).toString('hex'); writeConfig(config); }
+  return config.localKey;
+}
+function localId(file) { return require('crypto').createHash('sha1').update(file).digest('hex').slice(0, 16); }
+
+// The folders shown: the downloads folder (once chosen), then the ones the user added.
+function localFolders() {
+  const out = [];
+  if (folderChosen()) out.push({ path: downloadsDir(), downloads: true });
+  (readConfig().localFolders || []).forEach((p) => { if (!out.some((f) => f.path === p)) out.push({ path: p, downloads: false }); });
+  return out.map((f) => ({ ...f, name: path.basename(f.path) || f.path, missing: !fs.existsSync(f.path) }));
+}
+
+// Video files in a folder and its subfolders (4 levels), hidden files skipped.
+function scanFolder(dir, depth, found) {
+  let entries;
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; }
+  for (const e of entries) {
+    if (found.length >= MAX_LOCAL_FILES) return;
+    if (e.name.startsWith('.')) continue;
+    const full = path.join(dir, e.name);
+    let st;
+    try { st = fs.statSync(full); } catch (err) { continue; }   // follows links (the downloads folder is one)
+    if (st.isDirectory()) { if (depth < 4) scanFolder(full, depth + 1, found); continue; }
+    const ext = path.extname(e.name).slice(1).toLowerCase();
+    if (VIDEO_TYPES[ext] && st.size > 0) found.push({ path: full, size: st.size, mtime: st.mtimeMs });
+  }
+}
+
+async function scanLocal() {
+  // Downloads that haven't finished yet aren't ready to watch.
+  const unfinished = new Set();
+  if (SERVER_KEY) {
+    const items = await downloader('getAll').catch(() => []);
+    items.filter((d) => d.status !== 'finished' && d.fileName).forEach((d) => unfinished.add(path.basename(d.fileName)));
+  }
+  const folders = localFolders();
+  const files = [];
+  const map = new Map();
+  for (const folder of folders) {
+    if (folder.missing) continue;
+    const found = [];
+    scanFolder(folder.path, 0, found);
+    for (const f of found) {
+      if (folder.downloads && unfinished.has(path.basename(f.path))) continue;
+      const id = localId(f.path);
+      if (map.has(id)) continue;                               // same file reached from two folders
+      map.set(id, f.path);
+      files.push({ id, name: path.basename(f.path), folder: folder.path,
+        sub: path.relative(folder.path, path.dirname(f.path)), size: f.size, mtime: f.mtime });
+    }
+  }
+  localFiles = map;
+  return { folders, files };
+}
+
+function sendLocalFile(req, res, file) {
+  const st = fs.statSync(file);
+  const type = VIDEO_TYPES[path.extname(file).slice(1).toLowerCase()] || 'application/octet-stream';
+  const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+  let start = 0;
+  let end = st.size - 1;
+  if (range && (range[1] || range[2])) {
+    if (range[1]) { start = Number(range[1]); if (range[2]) end = Math.min(Number(range[2]), end); }
+    else start = Math.max(0, st.size - Number(range[2]));     // the last N bytes
+    if (start > end) { res.writeHead(416, { 'content-range': `bytes */${st.size}` }); return res.end(); }
+  }
+  const headers = { 'content-type': type, 'accept-ranges': 'bytes', 'content-length': end - start + 1, 'cache-control': 'no-store' };
+  if (range && (range[1] || range[2])) headers['content-range'] = `bytes ${start}-${end}/${st.size}`;
+  res.writeHead(range && (range[1] || range[2]) ? 206 : 200, headers);
+  if (req.method === 'HEAD') return res.end();
+  fs.createReadStream(file, { start, end }).pipe(res);
+}
+
+async function handleLocal(req, res, url) {
+  const op = url.pathname.slice('/__imdb/local/'.length);
+  // The player's link: /__imdb/local/file/<key>/<id>/<file name>
+  const m = /^file\/([0-9a-f]+)\/([0-9a-f]+)(\/|$)/.exec(op);
+  if (m) {
+    if (m[1] !== localKey()) { res.writeHead(403); return res.end(); }
+    if (!localFiles.has(m[2])) await scanLocal();
+    const file = localFiles.get(m[2]);
+    if (!file || !fs.existsSync(file)) { res.writeHead(404); return res.end(); }
+    return sendLocalFile(req, res, file);
+  }
+  // Everything else only for the mod's own page (as for the sign-in).
+  const host = req.headers.host || '';
+  if (req.headers['x-imdbmod'] !== '1' || (host !== '127.0.0.1:' + PORT && host !== 'localhost:' + PORT)) {
+    return sendJson(res, 403, { error: 'forbidden' });
+  }
+  try {
+    const key = localKey();
+    const link = (id, name) => `http://127.0.0.1:${PORT}/__imdb/local/file/${key}/${id}/${encodeURIComponent(name)}`;
+    if (op === 'list') {
+      const { folders, files } = await scanLocal();
+      files.forEach((f) => { f.url = link(f.id, f.name); });
+      return sendJson(res, 200, { folders, files });
+    }
+    // A finished download, for the Downloads panel's Play button.
+    if (op === 'for-download') {
+      if (!SERVER_KEY) return sendJson(res, 503, { error: 'Downloads need Stremio to be opened with Stremio Plus.' });
+      const file = await filePathFor(url.searchParams.get('id') || '');
+      const id = localId(file);
+      localFiles.set(id, file);
+      return sendJson(res, 200, { id, name: path.basename(file), url: link(id, path.basename(file)) });
+    }
+    if (req.method !== 'POST') return sendJson(res, 405, { error: 'POST required' });
+    if (op === 'add-folder') {
+      const dir = await chooseFolder(path.join(os.homedir(), 'Movies'), 'Choose a folder with videos to show in your Library');
+      if (!dir) return sendJson(res, 200, { cancelled: true });
+      const config = readConfig();
+      config.localFolders = (config.localFolders || []).filter((p) => p !== dir).concat(dir);
+      writeConfig(config);
+      return sendJson(res, 200, { success: true });
+    }
+    if (op === 'remove-folder') {
+      const dir = url.searchParams.get('path') || '';
+      const config = readConfig();
+      config.localFolders = (config.localFolders || []).filter((p) => p !== dir);
+      writeConfig(config);
+      return sendJson(res, 200, { success: true });
+    }
+    if (op === 'reveal') {
+      const file = localFiles.get(url.searchParams.get('id') || '');
+      if (!file) return sendJson(res, 404, { error: 'The file was moved or deleted.' });
+      execFile('/usr/bin/open', ['-R', file]);
+      return sendJson(res, 200, { success: true });
+    }
+    sendJson(res, 404, { error: 'unknown action' });
+  } catch (err) {
+    sendJson(res, 500, { error: err.message });
   }
 }
 

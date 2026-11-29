@@ -576,9 +576,294 @@
     '.imdbmod-audio-steps .imdbmod-round { background-color: var(--surface-background-color, var(--overlay-color)); }',
     '.imdbmod-audio-steps span { min-width: 4.5rem; text-align: center; font-weight: 500; }',
     '.imdbmod-audio .imdbmod-text-button { margin: -.25rem 0 .25rem; }',
-    '.imdbmod-audio-warn { margin: .75rem 0 0; font-size: .9rem; line-height: 1.5; color: var(--warning-color, var(--warning-accent-color)); }'
+    '.imdbmod-audio-warn { margin: .75rem 0 0; font-size: .9rem; line-height: 1.5; color: var(--warning-color, var(--warning-accent-color)); }',
+    // Library: Local files. While it's on, only our switch stays in the bar and our grid
+    // takes the place of Stremio's (same grid and tile classes as the Library's own).
+    '.imdbmod-local-on [class*="library-content"] > [class*="selectable-inputs-container"] > :not(.imdbmod-libbar),',
+    '.imdbmod-local-on [class*="library-content"] > [class*="meta-items-container"],',
+    '.imdbmod-local-on [class*="library-content"] > [class*="message-container"],',
+    '.imdbmod-local-on .imdbmod-libbar > :not([data-local]) { display: none !important; }',
+    '.imdbmod-local { flex: 1; min-height: 0; display: flex; flex-direction: column; }',
+    '.imdbmod-local-folders { display: flex; flex-wrap: wrap; gap: 1rem; padding: 0 1.5rem 1rem; }',
+    '.imdbmod-local-folders .imdbmod-sort { margin-left: 0; }',
+    '.imdbmod-local-folders svg { width: 1.2rem; height: 1.2rem; flex: none; }',
+    '.imdbmod-local-folder { cursor: default; padding-right: .75rem; }',
+    '.imdbmod-local-folder span { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; }',
+    '.imdbmod-local-remove { display: flex; align-items: center; justify-content: center; width: 1.75rem; height: 1.75rem; padding: 0; border: 0; border-radius: 50%;',
+    '  background: none; color: inherit; opacity: .6; cursor: pointer; }',
+    '.imdbmod-local-remove:hover, .imdbmod-local-remove:focus-visible { opacity: 1; background: rgba(255,255,255,.12); outline: none; }',
+    '.imdbmod-local-remove svg { width: 1rem; height: 1rem; }',
+    '.imdbmod-local-grid { flex: 1; min-height: 0; }',
+    '.imdbmod-local-noposter { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%;',
+    '  background: var(--overlay-color, rgba(255,255,255,.05)); color: var(--foreground-color-primary, #fff); opacity: .5; }',
+    '.imdbmod-local-noposter svg { width: 30%; height: auto; }'
   ].join('\n');
   document.documentElement.appendChild(style);
+
+  // ---- Library: local files ----------------------------------------------------------
+  // A "Local files" switch in the Library bar shows the videos in the downloads folder and in
+  // folders the user adds (listed by the helper), as Stremio poster tiles. Posters and names
+  // come from Cinemeta, guessed from the file name. Clicking one plays it in Stremio's own
+  // player, with the title's details, subtitles and watch progress when it was recognised.
+
+  var LOCAL_KEY = 'imdbmod.localFiles';            // '1' while the Local files view is on
+  var LOCAL_META_KEY = 'imdbmod.localMeta';        // file name -> Cinemeta match (0 = none found)
+  var CINEMETA = 'https://v3-cinemeta.strem.io';
+  var localOn = localStorage.getItem(LOCAL_KEY) === '1';
+  var localMeta = {};
+  try { localMeta = JSON.parse(localStorage.getItem(LOCAL_META_KEY)) || {}; } catch (e) {}
+  var localData = null;                            // last list from the helper
+  var localLoading = false;
+  ICON.folder = svg('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>');
+  ICON.plus = svg('<path d="M12 5v14M5 12h14"/>');
+
+  function isLibrary() { return /^#\/library/.test(location.hash); }
+  function localApi(op, method) {
+    return fetch('/__imdb/local/' + op, { method: method || 'GET', headers: { 'x-imdbmod': '1' } }).then(function (r) { return r.json(); });
+  }
+
+  // "Night.of.the.Living.Dead.1968.1080p.mkv" -> title, year; "Show.S01E02..." -> season, episode.
+  function parseVideoName(name) {
+    var s = name.replace(/\.[^.]+$/, '').replace(/[._]+/g, ' ');
+    var ep = /\bS(\d{1,2}) ?E(\d{1,3})\b/i.exec(s) || /\b(\d{1,2})x(\d{2})\b/.exec(s);
+    var cut = ep ? ep.index : s.length;
+    // The last year in the name ("Blade Runner 2049 (2017)" is from 2017).
+    var year = null;
+    var re = /[\[( ](18[89]\d|19\d\d|20[0-4]\d)\b/g;
+    for (var y; (y = re.exec(s));) year = y;
+    if (year && year.index > 0) cut = Math.min(cut, year.index);
+    var tag = /\b(2160p|1080p|720p|480p|4k|uhd|web ?dl|webrip|bluray|brrip|hdrip|dvdrip|hdtv|x264|x265|h264|h265|hevc|remux|proper|repack)\b/i.exec(s);
+    if (tag) cut = Math.min(cut, tag.index);
+    return {
+      title: s.slice(0, cut).replace(/[\[\]()\-\s]+$/, '').trim(),
+      year: year ? +year[1] : 0,
+      season: ep ? +ep[1] : 0, episode: ep ? +ep[2] : 0,
+    };
+  }
+  function guessFor(file) {
+    var g = parseVideoName(file.name);
+    // A generic file name ("S01E02.mkv", "video.mp4"): the folder it's in may have the title.
+    if (g.title.length < 2 && file.sub) {
+      var folder = parseVideoName(file.sub.split('/').pop() + '.x');
+      g.title = folder.title;
+      g.year = g.year || folder.year;
+    }
+    return g;
+  }
+
+  // Looks titles up on Cinemeta, three at a time, once per file name.
+  var metaQueue = [];
+  var metaBusy = 0;
+  function lookUpLocal(files) {
+    files.forEach(function (f) {
+      if (f.name in localMeta || metaQueue.indexOf(f) >= 0) return;
+      metaQueue.push(f);
+    });
+    while (metaBusy < 3 && metaQueue.length) {
+      var f = metaQueue.shift();
+      var g = guessFor(f);
+      if (!g.title) { localMeta[f.name] = 0; continue; }
+      metaBusy++;
+      matchFile(f).then(function () { metaBusy--; renderLocal(); lookUpLocal([]); });
+    }
+  }
+  function matchFile(f) {
+    if (f.name in localMeta) return Promise.resolve();
+    var g = guessFor(f);
+    if (!g.title) { localMeta[f.name] = 0; return Promise.resolve(); }
+    var type = g.season ? 'series' : 'movie';
+    return fetch(CINEMETA + '/catalog/' + type + '/top/search=' + encodeURIComponent(g.title) + '.json')
+      .then(function (r) { return r.json(); })
+      .then(function (body) {
+        var metas = (body && body.metas) || [];
+        var m = (g.year && metas.filter(function (x) { return parseInt(x.releaseInfo || x.year, 10) === g.year; })[0]) || metas[0];
+        localMeta[f.name] = m && /^tt\d+$/.test(m.id)
+          ? { id: m.id, type: type, name: m.name, poster: m.poster || '', season: g.season, episode: g.episode } : 0;
+        try { localStorage.setItem(LOCAL_META_KEY, JSON.stringify(localMeta)); } catch (e) {}
+      }, function () { /* offline: try again next time */ });
+  }
+
+  // Stremio's player link: the stream, encoded the way Stremio does (zlib + base64), plus
+  // the title's details from Cinemeta when it was recognised.
+  function encodeStream(stream) {
+    var cs = new CompressionStream('deflate');
+    var w = cs.writable.getWriter();
+    w.write(new TextEncoder().encode(JSON.stringify(stream)));
+    w.close();
+    return new Response(cs.readable).arrayBuffer().then(function (buf) {
+      var bytes = new Uint8Array(buf);
+      var s = '';
+      for (var i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+      return btoa(s);
+    });
+  }
+  function playLocal(file) {
+    if (!(file.name in localMeta)) return matchFile(file).then(function () { playLocal(file); });
+    var m = localMeta[file.name];
+    encodeStream({ url: file.url, name: 'Stremio Plus', description: file.name }).then(function (enc) {
+      var hash = '#/player/' + encodeURIComponent(enc);
+      if (m) {
+        var t = encodeURIComponent(CINEMETA + '/manifest.json');
+        var video = m.type === 'series' ? m.id + ':' + m.season + ':' + m.episode : m.id;
+        hash += '/' + t + '/' + t + '/' + m.type + '/' + m.id + '/' + encodeURIComponent(video);
+      }
+      location.hash = hash;
+    });
+  }
+
+  // Downloads panel: Play a finished download here too (downloads.js).
+  window.imdbmodPlayDownload = function (id) {
+    return localApi('for-download?id=' + encodeURIComponent(id)).then(function (file) {
+      if (!file || !file.url) throw new Error((file && file.error) || "Couldn't find the file.");
+      playLocal(file);
+    });
+  };
+
+  function libraryClasses() {
+    var C = findStremioClasses();
+    if (!C) return null;
+    if (!C.libGrid) {
+      var sel = [];
+      for (var s = 0; s < document.styleSheets.length; s++) {
+        try { for (var i = 0; i < document.styleSheets[s].cssRules.length; i++) sel.push(document.styleSheets[s].cssRules[i].selectorText || ''); } catch (e) {}
+      }
+      var all = sel.join('\n');
+      var grid = /\.library-content-[\w-]{5} \.meta-items-container-([\w-]{5})(?![\w-])/.exec(all);
+      var msg = /\.library-content-[\w-]{5} \.message-container-([\w-]{5}) \.message-label-([\w-]{5})(?![\w-])/.exec(all);
+      if (!grid) return null;
+      C.libGrid = 'meta-items-container-' + grid[1];
+      C.libMessage = msg ? 'message-container-' + msg[1] : '';
+      C.libMessageLabel = msg ? 'message-label-' + msg[2] : '';
+    }
+    return C;
+  }
+
+  function localTitle(file) {
+    var m = localMeta[file.name];
+    var g = guessFor(file);
+    var name = (m && m.name) || g.title || file.name.replace(/\.[^.]+$/, '');
+    var ep = m ? m.season : g.season;
+    return ep ? name + ' S' + ep + ' E' + (m ? m.episode : g.episode) : name;
+  }
+
+  function renderLocal() {
+    var view = document.querySelector('.imdbmod-local');
+    var C = libraryClasses();
+    if (!view || !C) return;
+    var d = localData;
+    var folders = d ? d.folders : [];
+    var chips = folders.map(function (f) {
+      return '<div class="imdbmod-sort imdbmod-local-folder" title="' + esc(f.path) + (f.missing ? ' (not found)' : '') + '">' + ICON.folder +
+        '<span>' + esc(f.downloads ? 'Downloads' : f.name) + '</span>' +
+        (f.downloads ? '' : '<button type="button" class="imdbmod-local-remove" data-remove="' + esc(f.path) + '" aria-label="Stop showing ' + esc(f.name) + '">' + ICON.close + '</button>') +
+        '</div>';
+    }).join('') + '<div class="imdbmod-sort" tabindex="0" role="button" data-add-folder>' + ICON.plus + '<span>Add folder</span></div>';
+    var body;
+    if (!d) body = '';
+    else if (!d.files.length) {
+      body = '<div class="' + C.libMessage + ' imdbmod-local-empty"><div class="' + C.libMessageLabel + '">' +
+        (folders.length ? 'No videos in these folders yet.' : 'Add a folder with videos to watch them here. Videos you download show here too.') + '</div></div>';
+    } else {
+      var files = d.files.slice().sort(function (a, b) { return b.mtime - a.mtime; });
+      lookUpLocal(files);
+      body = '<div class="' + C.libGrid + ' imdbmod-local-grid">' + files.map(function (f) {
+        var m = localMeta[f.name];
+        var poster = '<div class="' + C.imageLayer + '">' + (m && m.poster ? '<img class="' + C.image + '" src="' + esc(m.poster) + '" alt=" " loading="lazy">'
+          : '<div class="imdbmod-local-noposter">' + ICON.folder + '</div>') + '</div>' +
+          '<div class="' + C.playLayer + '">' + PLAY_ICON.replace('<svg', '<svg class="' + C.play + '"') +
+          '<div class="' + C.playOuter + '"></div><div class="' + C.playBack + '"></div></div>';
+        return '<div class="' + C.item + ' imdbmod-local-item"><a class="' + C.link + '" href="#" data-file="' + esc(f.id) + '" title="' + esc(f.name) + '">' +
+          '<div class="' + C.poster + '">' + poster + '</div>' +
+          '<div class="' + C.titleBar + '"><div class="' + C.titleLabel + '">' + esc(localTitle(f)) + '</div></div></a></div>';
+      }).join('') + '</div>';
+    }
+    var html = '<div class="imdbmod-local-folders">' + chips + '</div>' + body;
+    if (view.getAttribute('data-html') !== html) {   // only redraw when something changed
+      view.setAttribute('data-html', html);
+      view.innerHTML = html;
+    }
+  }
+
+  function loadLocal() {
+    if (localLoading) return;
+    localLoading = true;
+    localApi('list').then(function (d) { if (d && d.files) localData = d; }, function () {})
+      .then(function () { localLoading = false; renderLocal(); });
+  }
+
+  function addLocalFiles() {
+    var content = isLibrary() && document.querySelector('[class*="library-content"]');
+    var bar = content && content.querySelector('.imdbmod-libbar');
+    document.documentElement.classList.toggle('imdbmod-local-on', !!(bar && localOn));
+    if (!bar) return;
+    var button = bar.querySelector('[data-local]');
+    if (!button) {
+      button = document.createElement('div');
+      button.className = 'imdbmod-sort imdbmod-watched';
+      button.tabIndex = 0;
+      button.setAttribute('role', 'button');
+      button.setAttribute('data-local', '');
+      button.title = 'Videos on this Mac: your downloads and folders you add';
+      button.innerHTML = ICON.folder + '<span class="imdbmod-label">Local files</span>';
+      button.addEventListener('click', function () {
+        localOn = !localOn;
+        localStorage.setItem(LOCAL_KEY, localOn ? '1' : '0');
+        schedule();
+      });
+      button.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); button.click(); } });
+      bar.insertBefore(button, bar.firstChild);
+    }
+    button.classList.toggle('on', localOn);
+    button.setAttribute('aria-pressed', String(localOn));
+    var view = content.querySelector('.imdbmod-local');
+    if (!localOn) { if (view) view.remove(); return; }
+    if (!view) {
+      view = document.createElement('div');
+      view.className = 'imdbmod-local';
+      view.addEventListener('click', onLocalClick);
+      view.addEventListener('keydown', function (e) {
+        var add = e.target.closest('[data-add-folder]');
+        if (add && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); add.click(); }
+      });
+      view.addEventListener('mouseover', function (e) {       // Stremio's hover look (outline, purple play button)
+        var it = e.target.closest && e.target.closest('.imdbmod-local-item');
+        view.querySelectorAll('.imdbmod-local-item.hovered').forEach(function (x) { if (x !== it) x.classList.remove('hovered'); });
+        if (it) it.classList.add('hovered');
+      });
+      view.addEventListener('mouseleave', function () {
+        view.querySelectorAll('.imdbmod-local-item.hovered').forEach(function (x) { x.classList.remove('hovered'); });
+      });
+      content.appendChild(view);
+      loadLocal();                                  // fresh list each time the view opens
+    }
+    if (view.parentElement.lastElementChild !== view) content.appendChild(view);
+    renderLocal();
+  }
+
+  function onLocalClick(e) {
+    var link = e.target.closest('[data-file]');
+    if (link) {
+      e.preventDefault();
+      var file = localData && localData.files.filter(function (f) { return f.id === link.getAttribute('data-file'); })[0];
+      if (file) playLocal(file);
+      return;
+    }
+    var remove = e.target.closest('[data-remove]');
+    if (remove) {
+      localApi('remove-folder?path=' + encodeURIComponent(remove.getAttribute('data-remove')), 'POST').then(loadLocal);
+      return;
+    }
+    if (e.target.closest('[data-add-folder]')) {
+      localApi('add-folder', 'POST').then(function (r) { if (r && r.success) loadLocal(); });
+    }
+  }
+  // Right-click a local video: show it in Finder.
+  document.addEventListener('contextmenu', function (e) {
+    var link = e.target.closest && e.target.closest('.imdbmod-local [data-file]');
+    if (!link) return;
+    e.preventDefault();
+    localApi('reveal?id=' + encodeURIComponent(link.getAttribute('data-file')), 'POST');
+  }, true);
 
   // ---- Keep everything in place ------------------------------------------------------
 
@@ -590,6 +875,7 @@
       scheduled = false;
       if (isBoard()) applyRows();
       addSimilarRow();
+      addLocalFiles();
       if (isPlayer()) addAudioButton(); else if (popover) closeAudio();
     });
   }
@@ -597,7 +883,7 @@
     new MutationObserver(function (mutations) {
       for (var i = 0; i < mutations.length; i++) {
         var t = mutations[i].target;
-        if (!(t.closest && t.closest('.imdbmod-modal, .imdbmod-audio, .imdbmod-rows-edit, .imdbmod-similar-row, .imdbmod-audio-btn'))) return schedule();
+        if (!(t.closest && t.closest('.imdbmod-modal, .imdbmod-audio, .imdbmod-rows-edit, .imdbmod-similar-row, .imdbmod-audio-btn, .imdbmod-local'))) return schedule();
       }
     }).observe(document.body, { childList: true, subtree: true });
     window.addEventListener('hashchange', schedule);
