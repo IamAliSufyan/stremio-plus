@@ -14,7 +14,15 @@ Keep the legal note in the README's Disclaimer section ("Download only content y
 
 Everything the mod adds inside Stremio (panels, popups, dialogs, rows, buttons, menus, badges) must look like Stremio's own UI. No colours, font sizes, spacing or components of our own.
 
-1. **Reuse Stremio's real component first.** If Stremio already has the thing (a Board row, a poster tile, a modal, a dropdown, a toggle), use its own classes. Its CSS is loaded on every page but class names carry a build hash (`meta-item-container-Tj0Ib`), so read them from `document.styleSheets` at runtime (see `findStremioClasses` in features.js), never hard-code the hash.
+1. **Reuse Stremio's real component first.** If Stremio already has the thing (a Board row, a poster tile, a modal, a dropdown, a toggle), use its own classes. Its CSS is loaded on every page but class names carry a build hash (`meta-item-container-Tj0Ib`), so read them from `document.styleSheets` at runtime (see `findStremioClasses` in web/features.js), never hard-code the hash.
 2. **Otherwise copy the component's exact values** from the live app (measure with `getComputedStyle`), not from memory or a guess: font size and weight, heights, padding, radius, hover and selected states.
 3. **Colours only from Stremio's live CSS variables** (`--foreground-color-primary`, `--accent-color`, `--modal-background-color`, `--surface-background-color`, `--outer-glow`, `--border-radius`, ...). The live app's names differ from Stremio's public GitHub source, so check the live page, and add the older source name only as a fallback.
 4. **Check it next to the real thing** in the browser copy (Board, Discover, title page, player) before shipping.
+
+## Code layout rule: shared code once, platform code in its folder
+
+The mod is meant to run on several platforms (Mac now, Android TV next). See `docs/ARCHITECTURE.md`.
+
+1. **Page scripts are shared** (`web/`): one copy for every platform. If something only works on one platform, check for it at runtime instead of copying the file.
+2. **Helper code is shared** (`helper/server.js`); anything tied to one system (paths, Finder, Trash, folder picker, process lookups, sign-in storage) goes in `helper/platform/<name>.js` with the same exports for every platform.
+3. **Build, install and native code** go in `platforms/<name>/`. The repo's `./install.sh` only picks the platform.

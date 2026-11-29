@@ -120,33 +120,33 @@ Uninstalling also puts Stremio's original icon, Dock place and `stremio://` link
 - **Logged out:** the mod copies your sign-in from Stremio only if Stremio was signed in on this Mac. Otherwise use the **Sign in** button.
 - **Helper log:** `~/Library/Logs/StremioPlus.log` (streaming server: `~/Library/Logs/StremioPlus-server.log`)
 - **"Downloads aren't available right now":** quit Stremio and open it again, so it starts with the mod's streaming server.
-- **After a Stremio redesign:** the selectors in `mod.js` may need updating. Issues and pull requests are welcome.
+- **After a Stremio redesign:** the selectors in `web/mod.js` may need updating. Issues and pull requests are welcome.
 
 ## Limitations
 
 - **Opening plain Stremio is caught and reopened.** Stremio can only load the mod when it starts, so if plain Stremio is opened (for example from Spotlight), the mod closes it within about a quarter of a second, before its window shows, and opens it again with the mod (about 2 seconds in all). Opening **Stremio Plus**, or Stremio from the Dock after letting Stremio Plus take its place, avoids this.
-- **macOS only** for now. The scripts would work with Windows or Linux Stremio 5 launched with `--webui-url`, but there's no launcher for those yet.
+- **macOS only** for now. The page scripts in `web/` are shared and would work with any Stremio that shows its web UI and can be pointed at our helper (Stremio 5 for Windows has the same `--webui-url` option), but only the Mac app exists so far. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - Ratings show for catalogs that include `imdbRating` in their data. Most Cinemeta-based catalogs do.
 
 ## How it works
 
-Stremio 5 for macOS is a native shell that shows the official web UI from `web.stremio.com`, and it supports a `--webui-url` launch option.
+Stremio 5 for macOS is a native shell that shows the official web UI from `web.stremio.com`, and it supports a `--webui-url` launch option. The code is split by platform (layout in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)): `web/` and `helper/` are shared, `platforms/mac/` is the Mac app.
 
-- `server.js` is a tiny local helper on `127.0.0.1:11480`. It serves the official web UI unchanged, plus these scripts:
-  - `mod.js` is added to the page and draws the badges and the sort button. Sorting uses CSS `order`, so Stremio's own React DOM is not rearranged.
-  - `features.js` adds Edit home rows, the More like this row and the player's audio panel, plus the shared look of the mod's dialogs, buttons, checkboxes and switches, which copy Stremio's own components and theme colours. Audio delay, night mode and dialogue boost are mpv commands (Stremio's Mac app plays video with mpv), sent the same way Stremio's own player sends them; a change only shows as working once mpv reports it back.
-  - `worker-hook.js` is added to the start of Stremio's `worker.js`. It reads `imdbRating` from the catalog responses Stremio already fetches and passes it to the page with a `BroadcastChannel`.
-- The **Stremio Plus** app (an AppleScript launcher built by `build.sh` from `scripts/launcher.applescript`) checks that Stremio 5 is installed, starts the helper with Stremio's own Node.js, and opens Stremio with `--webui-url=http://127.0.0.1:11480/`.
-- A LaunchAgent (`scripts/watcher.sh`) runs a small native watcher (`scripts/stremio-watch.swift`). macOS tells it whenever an app is started, and it then looks for Stremio for the next 0.8 seconds. If Stremio started without the mod, it closes it before its window appears and reopens it with the mod. It isn't installed when the app runs straight from the DMG.
+- `helper/server.js` is a tiny local helper on `127.0.0.1:11480`. What only works on macOS (file locations, Finder, the Trash, the folder picker, reading plain Stremio's sign-in) is in `helper/platform/mac.js`. It serves the official web UI unchanged, plus these scripts:
+  - `web/mod.js` is added to the page and draws the badges and the sort button. Sorting uses CSS `order`, so Stremio's own React DOM is not rearranged.
+  - `web/features.js` adds Edit home rows, the More like this row and the player's audio panel, plus the shared look of the mod's dialogs, buttons, checkboxes and switches, which copy Stremio's own components and theme colours. Audio delay, night mode and dialogue boost are mpv commands (Stremio's Mac app plays video with mpv), sent the same way Stremio's own player sends them; a change only shows as working once mpv reports it back.
+  - `web/worker-hook.js` is added to the start of Stremio's `worker.js`. It reads `imdbRating` from the catalog responses Stremio already fetches and passes it to the page with a `BroadcastChannel`.
+- The **Stremio Plus** app (an AppleScript launcher built by `platforms/mac/build.sh` from `platforms/mac/scripts/launcher.applescript`) checks that Stremio 5 is installed, starts the helper with Stremio's own Node.js, and opens Stremio with `--webui-url=http://127.0.0.1:11480/`.
+- A LaunchAgent (`platforms/mac/scripts/watcher.sh`) runs a small native watcher (`platforms/mac/scripts/stremio-watch.swift`). macOS tells it whenever an app is started, and it then looks for Stremio for the next 0.8 seconds. If Stremio started without the mod, it closes it before its window appears and reopens it with the mod. It isn't installed when the app runs straight from the DMG.
 - Stremio Plus is the default app for `stremio://` links and passes them to Stremio with the mod.
 - **Sign-in carried over:** Stremio keeps the account in its page's local storage, which is kept separately for each address. On the mod's first open, the helper reads plain Stremio's copy (read-only, from WebKit's files on this Mac) and the page starts with it, before Stremio's own code runs. Only the mod's own page can ask for it, and it never leaves the Mac.
-- **Downloads:** Stremio's streaming server (`server.js` inside Stremio, which has a built-in download manager) is started by the helper instead of by Stremio, and Stremio is opened with `--server-url` pointing at it. So the server, and your downloads, keep running after Stremio closes. `downloads.js` adds the player button and the Downloads panel. `worker-hook.js` passes it the download link Stremio computes for the stream playing now, so every stream type Stremio can download works.
-- **Menu bar icon:** a tiny native app (`scripts/status-icon.swift`, built into the helper folder) that the helper starts and stops. The page tells the helper what the player is doing once a second; the icon reads that and the download progress from the helper. macOS only lets an app change its own Dock icon, which is why it lives in the menu bar.
+- **Downloads:** Stremio's streaming server (`server.js` inside Stremio, which has a built-in download manager) is started by the helper instead of by Stremio, and Stremio is opened with `--server-url` pointing at it. So the server, and your downloads, keep running after Stremio closes. `web/downloads.js` adds the player button and the Downloads panel. `web/worker-hook.js` passes it the download link Stremio computes for the stream playing now, so every stream type Stremio can download works.
+- **Menu bar icon:** a tiny native app (`platforms/mac/scripts/status-icon.swift`, built into the helper folder) that the helper starts and stops. The page tells the helper what the player is doing once a second; the icon reads that and the download progress from the helper. macOS only lets an app change its own Dock icon, which is why it lives in the menu bar.
 - **Season downloads:** the page asks your own addons for each episode's sources and sends the chosen list to the helper, which keeps it in its settings file and starts the next episode when one finishes.
 - The helper shuts itself down about a minute after Stremio is closed, once no download is running and no season is waiting.
 - **Download folder:** the streaming server saves into one folder, which the helper points at the folder you chose. If you change it, only new downloads go to the new folder: downloads in progress finish in the old one (the helper leaves a hidden link to each in the new folder, because the server only knows one folder, and removes it when the download finishes). Finished files stay where they are.
-- `scripts/stremio-icon.sh` sets the Stremio Plus icon on Stremio as a Finder custom icon (the same as pasting one in **Get Info**). It leaves a custom icon you set yourself alone, and it runs again after Stremio updates, since an update resets the icon.
-- The app icon is generated at build time from your installed Stremio icon (`scripts/make-icon.swift`). No Stremio artwork is stored in this repo.
+- `platforms/mac/scripts/stremio-icon.sh` sets the Stremio Plus icon on Stremio as a Finder custom icon (the same as pasting one in **Get Info**). It leaves a custom icon you set yourself alone, and it runs again after Stremio updates, since an update resets the icon.
+- The app icon is generated at build time from your installed Stremio icon (`platforms/mac/scripts/make-icon.swift`). No Stremio artwork is stored in this repo.
 
 ## Privacy and security
 

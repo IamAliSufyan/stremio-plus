@@ -1,9 +1,10 @@
 #!/bin/bash
-# Builds build/Stremio Plus.app and the installer build/Stremio-Plus.pkg.
+# Builds build/Stremio Plus.app and the installer build/Stremio-Plus.pkg (in the repo's build folder).
 # The app icon is made from the Stremio app installed on this Mac (Stremio's
 # icon + a plus badge), so Stremio must be installed to build with the icon.
 set -euo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/../.."   # repo root: web/ and helper/ are shared, platforms/mac/ is this Mac app
+MAC="platforms/mac"
 
 NAME="Stremio Plus"
 VERSION="1.8.0"
@@ -28,35 +29,37 @@ APP="build/$NAME.app"
 rm -rf build && mkdir -p build
 
 # 1. Launcher app
-osacompile -o "$APP" scripts/launcher.applescript
+osacompile -o "$APP" "$MAC/scripts/launcher.applescript"
 
-# 2. Helper files inside the app
-mkdir -p "$APP/Contents/Resources/helper"
-cp server.js mod.js downloads.js features.js worker-hook.js "$APP/Contents/Resources/helper/"
-cp scripts/watcher.sh scripts/install-watcher.sh scripts/stremio-icon.sh "$APP/Contents/Resources/"
+# 2. Helper and page scripts inside the app (same layout as the repo: helper/ next to web/)
+mkdir -p "$APP/Contents/Resources/helper/platform" "$APP/Contents/Resources/web"
+cp helper/server.js "$APP/Contents/Resources/helper/"
+cp helper/platform/index.js helper/platform/mac.js "$APP/Contents/Resources/helper/platform/"
+cp web/mod.js web/downloads.js web/features.js web/worker-hook.js "$APP/Contents/Resources/web/"
+cp "$MAC/scripts/watcher.sh" "$MAC/scripts/install-watcher.sh" "$MAC/scripts/stremio-icon.sh" "$APP/Contents/Resources/"
 chmod +x "$APP/Contents/Resources/"*.sh
 
 # Menu bar icon (Apple Silicon + Intel)
 for arch in arm64 x86_64; do
-  swiftc -O -target "$arch-apple-macos11" scripts/status-icon.swift -o "build/status-icon-$arch"
+  swiftc -O -target "$arch-apple-macos11" "$MAC/scripts/status-icon.swift" -o "build/status-icon-$arch"
 done
 lipo -create build/status-icon-arm64 build/status-icon-x86_64 -output "$APP/Contents/Resources/helper/status-icon"
 rm -f build/status-icon-arm64 build/status-icon-x86_64
 
 # Watcher that catches Stremio opened without the mod (Apple Silicon + Intel)
 for arch in arm64 x86_64; do
-  swiftc -O -target "$arch-apple-macos11" scripts/stremio-watch.swift -o "build/stremio-watch-$arch"
+  swiftc -O -target "$arch-apple-macos11" "$MAC/scripts/stremio-watch.swift" -o "build/stremio-watch-$arch"
 done
 lipo -create build/stremio-watch-arm64 build/stremio-watch-x86_64 -output "$APP/Contents/Resources/stremio-watch"
 rm -f build/stremio-watch-arm64 build/stremio-watch-x86_64
 
 # 3. Icon: Stremio icon + IMDb badge
 if [[ -n "$STREMIO_ICNS" && -f "$STREMIO_ICNS" ]]; then
-  swift scripts/make-icon.swift "$STREMIO_ICNS" build/AppIcon.iconset
+  swift "$MAC/scripts/make-icon.swift" "$STREMIO_ICNS" build/AppIcon.iconset
   iconutil -c icns build/AppIcon.iconset -o "$APP/Contents/Resources/applet.icns"
   rm -rf build/AppIcon.iconset
   # Rounded version, shown on Stremio itself while the mod is installed.
-  swift scripts/make-icon.swift "$STREMIO_ICNS" build/StremioIcon.iconset --rounded
+  swift "$MAC/scripts/make-icon.swift" "$STREMIO_ICNS" build/StremioIcon.iconset --rounded
   iconutil -c icns build/StremioIcon.iconset -o "$APP/Contents/Resources/stremio-icon.icns"
   rm -rf build/StremioIcon.iconset
   rm -f "$APP/Contents/Resources/Assets.car"   # otherwise the default script icon wins
@@ -92,7 +95,7 @@ codesign --force --deep --sign - "$APP"
 STAGE="build/pkg"
 mkdir -p "$STAGE/root/Applications" "$STAGE/scripts" "$STAGE/flat"
 cp -R "$APP" "$STAGE/root/Applications/"
-cp scripts/postinstall scripts/install-stremio.sh "$STAGE/scripts/"
+cp "$MAC/scripts/postinstall" "$MAC/scripts/install-stremio.sh" "$STAGE/scripts/"
 chmod +x "$STAGE/scripts/postinstall" "$STAGE/scripts/install-stremio.sh"
 pkgbuild --analyze --root "$STAGE/root" "$STAGE/component.plist" >/dev/null
 # Always install to /Applications, even if another copy of the app exists elsewhere.

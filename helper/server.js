@@ -4,31 +4,34 @@
 // --server-url), so downloads keep going after Stremio is closed.
 // Uses only Node's built-in modules so it runs on the Node.js bundled with
 // Stremio (v16), with no separate Node install needed.
+// The page scripts it adds live in ../web (shared by every platform); code that only
+// works on one system (Finder, folder picker, file locations) is in ./platform.
 const http = require('http');
 const https = require('https');
 const fs = require('fs');
 const path = require('path');
 const net = require('net');
-const os = require('os');
-const { execFile, spawn } = require('child_process');
+const { spawn } = require('child_process');
+const platform = require('./platform');
 
 const PORT = Number(process.env.PORT) || 11480;
 const UPSTREAM_HOST = 'web.stremio.com';
-const MOD_JS = path.join(__dirname, 'mod.js');
-const DOWNLOADS_JS = path.join(__dirname, 'downloads.js');
-const FEATURES_JS = path.join(__dirname, 'features.js');
-const WORKER_HOOK = fs.readFileSync(path.join(__dirname, 'worker-hook.js'), 'utf8');
+const WEB_DIR = path.join(__dirname, '..', 'web');
+const MOD_JS = path.join(WEB_DIR, 'mod.js');
+const DOWNLOADS_JS = path.join(WEB_DIR, 'downloads.js');
+const FEATURES_JS = path.join(WEB_DIR, 'features.js');
+const WORKER_HOOK = fs.readFileSync(path.join(WEB_DIR, 'worker-hook.js'), 'utf8');
 const WATCH_STREMIO = process.argv.includes('--exit-with-stremio');
 
 // Streaming server (Stremio's own server.js, run with Stremio's Node.js).
 const STREAM_PORT = Number(process.env.STREMIO_PLUS_STREAM_PORT) || 11470;   // env only for tests
 const SERVER_KEY = process.env.STREMIO_IMDB_SERVER_KEY || '';      // secret path prefix for its download manager
 const STREMIO_BIN = process.env.STREMIO_IMDB_STREMIO_DIR || '';    // .../Stremio.app/Contents/MacOS
-const LOG_DIR = path.join(os.homedir(), 'Library/Logs');
+const LOG_DIR = platform.paths.logDir;
 // The streaming server saves downloads in its own folder; we point that at the
 // folder the user chooses (asked on their first download, no default).
-const SERVER_DOWNLOADS = path.join(os.homedir(), 'Library/Application Support/stremio-server/downloads');
-const CONFIG_FILE = path.join(os.homedir(), 'Library/Application Support/StremioPlus/config.json');
+const SERVER_DOWNLOADS = platform.paths.serverDownloads;
+const CONFIG_FILE = platform.paths.configFile;
 
 function readConfig() {
   try { return JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')); } catch (e) { return {}; }
@@ -104,43 +107,8 @@ const server = http.createServer(async (req, res) => {
 
 // ---- Sign-in carried over from plain Stremio ---------------------------------
 // Stremio keeps the account, addons and Library in its page's local storage, kept
-// separately for each address. Plain Stremio's page runs at 127.0.0.1:11470, the mod's at
-// 127.0.0.1:PORT, so the mod would start signed out. On its first open the page asks for
-// plain Stremio's copy (read-only, straight from WebKit's files) and starts with it.
-
-const WEBKIT_STORE = process.env.STREMIO_PLUS_WEBKIT_STORE ||   // env only for tests
-  path.join(os.homedir(), 'Library/WebKit/com.westbridge.stremio5-mac/WebsiteData/Default');
-
-// WebKit's "origin" file: protocol, host and optional port, each string as
-// [u32 length][u8 latin1 flag][bytes], the port as [u8 has-port][u16 little-endian].
-function readOrigin(file) {
-  const b = fs.readFileSync(file);
-  let at = 0;
-  function str() {
-    const len = b.readUInt32LE(at); const latin1 = b[at + 4] === 1; at += 5;
-    const bytes = b.subarray(at, at + (latin1 ? len : len * 2)); at += bytes.length;
-    return latin1 ? bytes.toString('latin1') : bytes.toString('utf16le');
-  }
-  const protocol = str(); const host = str();
-  const port = b[at] === 1 ? b.readUInt16LE(at + 1) : 0;
-  return { protocol, host, port };
-}
-
-function readLocalStorage(db) {
-  return new Promise((resolve) => {
-    execFile('/usr/bin/sqlite3', ['-readonly', '-noheader', '-separator', '\t', 'file:' + db + '?mode=ro',
-      'select hex(key), hex(value) from ItemTable'], { maxBuffer: 256 * 1024 * 1024 }, (err, out) => {
-      if (err) return resolve(null);
-      const items = {};
-      out.split('\n').forEach((line) => {
-        const [k, v] = line.split('\t');
-        if (!k || v === undefined) return;
-        items[Buffer.from(k, 'hex').toString('utf8')] = Buffer.from(v, 'hex').toString('utf16le');   // values are UTF-16
-      });
-      resolve(items);
-    });
-  });
-}
+// separately for each address, so the mod's page would start signed out. On its first
+// open the page asks for plain Stremio's copy and starts with it.
 
 function signedIn(items) {
   try {
@@ -150,25 +118,10 @@ function signedIn(items) {
   } catch (e) { return false; }
 }
 
-// Plain Stremio's signed-in copy: 127.0.0.1:11470 first, then localhost:11470, then any other.
+// Plain Stremio's signed-in copy (read by the platform code), without the mod's own keys.
 async function plainStremioStorage() {
-  let dirs = [];
-  try { dirs = fs.readdirSync(WEBKIT_STORE); } catch (e) { return null; }
-  const found = [];
-  for (const d of dirs) {
-    const base = path.join(WEBKIT_STORE, d, d);
-    let origin;
-    try { origin = readOrigin(path.join(base, 'origin')); } catch (e) { continue; }
-    if (origin.port === PORT) continue;                       // the mod's own copy
-    const db = path.join(base, 'LocalStorage/localstorage.sqlite3');
-    if (!fs.existsSync(db)) continue;
-    const rank = origin.host === '127.0.0.1' && origin.port === 11470 ? 0 : origin.port === 11470 ? 1 : 2;
-    found.push({ rank, db });
-  }
-  found.sort((a, b) => a.rank - b.rank);
-  for (const f of found) {
-    const items = await readLocalStorage(f.db);
-    if (items && signedIn(items)) {
+  for (const items of await platform.plainStremioStorages(PORT)) {
+    if (signedIn(items)) {
       Object.keys(items).forEach((k) => { if (k.startsWith('imdbmod.')) delete items[k]; });
       return items;
     }
@@ -242,23 +195,10 @@ async function downloadFileExists(item) {
   return [downloadsDir()].concat(readConfig().previousDirs || []).some((d) => fs.existsSync(path.join(d, name)));
 }
 
-// Native folder picker (runs on this Mac, shown in front of Stremio).
+// Native folder picker, shown in front of Stremio. Resolves '' when cancelled.
 function chooseFolder(current, prompt) {
-  return new Promise((resolve, reject) => {
-    const script = [
-      'on run argv',
-      '  tell me to activate',
-      '  set startDir to POSIX file (item 1 of argv)',
-      '  POSIX path of (choose folder with prompt (item 2 of argv) default location startDir)',
-      'end run',
-    ].join('\n');
-    const start = current && fs.existsSync(current) ? current : os.homedir();
-    prompt = prompt || (folderChosen() ? 'Choose a new folder for Stremio downloads' : 'Choose where Stremio saves your downloads');
-    execFile('/usr/bin/osascript', ['-e', script, start, prompt], { timeout: 10 * 60 * 1000 }, (err, out) => {
-      if (err) return /-128|cancel/i.test(String(err.message)) ? resolve('') : reject(new Error('Couldn\'t open the folder picker.'));
-      resolve(String(out).trim().replace(/\/$/, ''));
-    });
-  });
+  prompt = prompt || (folderChosen() ? 'Choose a new folder for Stremio downloads' : 'Choose where Stremio saves your downloads');
+  return platform.chooseFolder(current, prompt);
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -277,10 +217,10 @@ async function moveFile(from, to) {
 // there: the server only knows one folder, so each gets a hidden link in the
 // new folder that points back at its file (removed once it finishes).
 async function setDownloadsFolder(dir) {
-  // Check this Mac lets us write there (macOS can block folders like Downloads).
+  // Check the system lets us write there (macOS can block folders like Downloads).
   const probe = path.join(dir, '.stremio-imdb-write-test');
   try { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(probe, ''); fs.unlinkSync(probe); } catch (e) {
-    throw new Error('macOS didn\'t allow saving in that folder. Choose another folder, or allow access in System Settings → Privacy & Security → Files and Folders.');
+    throw new Error(platform.folderDeniedMessage);
   }
   const st = fs.lstatSync(SERVER_DOWNLOADS, { throwIfNoEntry: false });
   const old = downloadsDir();
@@ -325,7 +265,7 @@ async function setDownloadsFolder(dir) {
       }
       for (const [target, to] of links) {
         fs.symlinkSync(target, to);
-        execFile('/usr/bin/chflags', ['-h', 'hidden', to], () => {});   // keep it out of sight in Finder
+        platform.hideFile(to);
       }
       unfinishedCount = links.length;
       // A running download keeps writing to its open file; after a pause or a
@@ -527,16 +467,16 @@ async function handleDownloads(req, res, url) {
     }
     if (op === 'reveal' || op === 'open') {
       const file = await filePathFor(id);
-      execFile('/usr/bin/open', op === 'reveal' ? ['-R', file] : [file]);
+      if (op === 'reveal') platform.reveal(file); else platform.openPath(file);
       return sendJson(res, 200, { success: true });
     }
     if (op === 'folder') {
       if (!folderChosen()) return sendJson(res, 409, { error: 'Choose a folder for your downloads first.', needsFolder: true });
-      execFile('/usr/bin/open', [downloadsDir()]);
+      platform.openPath(downloadsDir());
       return sendJson(res, 200, { success: true });
     }
     if (op === 'change-folder') {
-      const dir = await chooseFolder(folderChosen() ? downloadsDir() : path.join(os.homedir(), 'Movies'));
+      const dir = await chooseFolder(folderChosen() ? downloadsDir() : platform.paths.moviesDir);
       if (!dir) return sendJson(res, 200, { cancelled: true });
       const unfinished = await setDownloadsFolder(dir);
       return sendJson(res, 200, { dir: downloadsDir(), unfinished });
@@ -548,18 +488,8 @@ async function handleDownloads(req, res, url) {
 }
 
 // ---- Settings → Stremio Plus ---------------------------------------------------
-// What the page's settings section needs from this Mac: the app version, the downloads
+// What the page's settings section needs from the helper: the app version, the downloads
 // folder, and the menu bar icon switch (the icon is a separate program the helper starts).
-
-function appVersion() {
-  try {
-    const plist = fs.readFileSync(path.join(__dirname, '../../Info.plist'), 'utf8');
-    return (/<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)</.exec(plist) || [])[1] || '';
-  } catch (e) {
-    // Run from the source folder (not the app): the version build.sh gives the app.
-    try { return (/^VERSION="([^"]+)"/m.exec(fs.readFileSync(path.join(__dirname, 'build.sh'), 'utf8')) || [])[1] || ''; } catch (err) { return ''; }
-  }
-}
 
 async function handleSettings(req, res, url) {
   const host = req.headers.host || '';
@@ -578,7 +508,7 @@ async function handleSettings(req, res, url) {
   }
   const config = readConfig();
   sendJson(res, 200, {
-    version: appVersion(),
+    version: platform.appVersion(__dirname),
     downloadsDir: folderChosen() ? downloadsDir() : '',
     menuBarIcon: config.menuBarIcon !== false,
   });
@@ -612,16 +542,18 @@ function localFolders() {
 }
 
 // Video files in a folder and its subfolders (4 levels), hidden files skipped.
-function scanFolder(dir, depth, found) {
+// Asynchronous, so a folder that hangs (a sleeping drive, or macOS still asking the user
+// for access to it) doesn't freeze the rest of the helper, downloads included.
+async function scanFolder(dir, depth, found) {
   let entries;
-  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; }
+  try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch (e) { return; }
   for (const e of entries) {
     if (found.length >= MAX_LOCAL_FILES) return;
     if (e.name.startsWith('.')) continue;
     const full = path.join(dir, e.name);
     let st;
-    try { st = fs.statSync(full); } catch (err) { continue; }   // follows links (the downloads folder is one)
-    if (st.isDirectory()) { if (depth < 4) scanFolder(full, depth + 1, found); continue; }
+    try { st = await fs.promises.stat(full); } catch (err) { continue; }   // follows links (the downloads folder is one)
+    if (st.isDirectory()) { if (depth < 4) await scanFolder(full, depth + 1, found); continue; }
     const ext = path.extname(e.name).slice(1).toLowerCase();
     if (VIDEO_TYPES[ext] && st.size > 0) found.push({ path: full, size: st.size, mtime: st.mtimeMs });
   }
@@ -640,7 +572,7 @@ async function scanLocal() {
   for (const folder of folders) {
     if (folder.missing) continue;
     const found = [];
-    scanFolder(folder.path, 0, found);
+    await scanFolder(folder.path, 0, found);
     for (const f of found) {
       if (folder.downloads && unfinished.has(path.basename(f.path))) continue;
       const id = localId(f.path);
@@ -706,7 +638,7 @@ async function handleLocal(req, res, url) {
     }
     if (req.method !== 'POST') return sendJson(res, 405, { error: 'POST required' });
     if (op === 'add-folder') {
-      const dir = await chooseFolder(path.join(os.homedir(), 'Movies'), 'Choose a folder with videos to show in your Library');
+      const dir = await chooseFolder(platform.paths.moviesDir, 'Choose a folder with videos to show in your Library');
       if (!dir) return sendJson(res, 200, { cancelled: true });
       const config = readConfig();
       config.localFolders = (config.localFolders || []).filter((p) => p !== dir).concat(dir);
@@ -723,7 +655,7 @@ async function handleLocal(req, res, url) {
     if (op === 'reveal') {
       const file = localFiles.get(url.searchParams.get('id') || '');
       if (!file) return sendJson(res, 404, { error: 'The file was moved or deleted.' });
-      execFile('/usr/bin/open', ['-R', file]);
+      platform.reveal(file);
       return sendJson(res, 200, { success: true });
     }
     // Delete a video from the Library's Local files: it goes to the Trash, so it can be put back.
@@ -732,7 +664,7 @@ async function handleLocal(req, res, url) {
       if (!localFiles.has(id)) await scanLocal();
       const file = localFiles.get(id);
       if (!file || !fs.existsSync(file)) return sendJson(res, 404, { error: 'This video was already moved or deleted.' });
-      await new Promise((resolve, reject) => execFile('/usr/bin/trash', [file], (err) => (err ? reject(new Error("Couldn't move it to the Trash.")) : resolve())));
+      await platform.trash(file);
       localFiles.delete(id);
       // A finished download: take it off the Downloads list too.
       if (SERVER_KEY) {
@@ -779,19 +711,8 @@ function isListening(port) {
   });
 }
 
-// The process listening on the streaming port, if it's a Stremio streaming
-// server left over from an earlier helper (its parent is gone, so it isn't Stremio's own).
-function orphanServerPid() {
-  return new Promise((resolve) => {
-    execFile('/usr/sbin/lsof', ['-t', `-iTCP:${STREAM_PORT}`, '-sTCP:LISTEN'], (err, out) => {
-      const pid = Number(String(out).trim().split('\n')[0]);
-      if (!pid) return resolve(0);
-      execFile('/bin/ps', ['-o', 'ppid=,command=', '-p', String(pid)], (e, info) => {
-        resolve(/^\s*1\s.*Stremio\.app\/Contents\/MacOS\/server\.js/.test(String(info)) ? pid : 0);
-      });
-    });
-  });
-}
+// A Stremio streaming server left over from an earlier helper, on our port.
+function orphanServerPid() { return platform.orphanServerPid(STREAM_PORT); }
 
 // Keep the streaming server running (started here, so it outlives Stremio).
 let streamServer = null;
@@ -817,8 +738,8 @@ async function superviseStreamServer() {
     streamServer = null;
   });
 }
-// Menu bar icon (built from scripts/status-icon.swift); quits when the helper goes away.
-const STATUS_ICON = path.join(__dirname, 'status-icon');
+// Menu bar icon (a small native program); quits when the helper goes away.
+const STATUS_ICON = platform.statusIconPath(__dirname);
 let statusIcon = null;
 function startStatusIcon() {
   if (statusIcon || !fs.existsSync(STATUS_ICON) || readConfig().menuBarIcon === false) return;   // switched off in Settings
@@ -859,8 +780,8 @@ server.listen(PORT, '127.0.0.1', () => console.log(`Stremio Plus helper on http:
 if (WATCH_STREMIO) {
   setTimeout(() => {
     setInterval(() => {
-      execFile('/usr/bin/pgrep', ['-x', 'Stremio'], async (err) => {
-        if (!err || await activeDownloads()) return;
+      platform.isStremioRunning().then(async (running) => {
+        if (running || await activeDownloads()) return;
         await stopStreamServer();
         process.exit(0);
       });
