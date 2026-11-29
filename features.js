@@ -733,7 +733,7 @@
   function settingsHtml(C, which) {
     var hs = helperSettings || {};
     var head = '<div class="' + C.head + '"><h1 class="' + C.h1 + '">' + (which === 'stremio-plus' ? 'Stremio Plus' : 'About Stremio Plus') + '</h1>' +
-      (which === 'stremio-plus' && C.scope ? '<p class="' + C.scope + '">Saved on this Mac</p>' : '') + '</div>';
+      (which === 'stremio-plus' && C.scope ? '<p class="' + C.scope + '">' + (syncAccount() ? 'Synced with your Stremio account' : 'Saved on this Mac') + '</p>' : '') + '</div>';
     if (which === 'stremio-plus') {
       var groups = FEATURE_GROUPS.map(function (g) {
         return settingsSection(C, g.title, g.rows.map(function (r) {
@@ -826,13 +826,162 @@
     var sw = e.target.closest('[data-feature]');
     if (sw) {
       var key = sw.getAttribute('data-feature');
-      if (key === 'menuBarIcon') return loadHelperSettings({ menuBarIcon: sw.getAttribute('aria-checked') !== 'true' });
+      if (key === 'menuBarIcon') return loadHelperSettings({ menuBarIcon: sw.getAttribute('aria-checked') !== 'true' }).then(schedulePush);
       window.imdbmodSetFeature(key, !on(key));
       return schedule();
     }
     if (e.target.closest('[data-action="folder"]') && window.imdbmodChooseDownloadsFolder) {
       window.imdbmodChooseDownloadsFolder().then(function () { loadHelperSettings(); });
     }
+  }
+
+  // ---- Settings sync through the Stremio account ------------------------------------
+  // Stremio's server only keeps the account, addons and Library, and a Library entry only
+  // keeps Stremio's own fields. So the mod's choices live in one hidden Library entry
+  // (marked removed, so it never shows), as JSON in its poster field. It syncs to every
+  // device with the account, and comes back on sign-in. Things that belong to one Mac
+  // (download folder, local folders, rating caches) aren't synced. Newest change wins.
+
+  var SYNC_KEYS = ['imdbmod.features', 'imdbmod.boardRows', 'imdbmod.libraryFilter', 'imdbmod.sort', 'imdbmod.sourceFilters',
+    'imdbmod.sourceSort', 'imdbmod.watchedFilter', 'imdbmod.nightMode', 'imdbmod.localFiles'];
+  var SYNC_ID = 'stremioplus:settings';
+  var SYNCED_AT_KEY = 'imdbmod.syncedAt';          // account id -> time of the settings applied or sent last
+  var STREMIO_API = 'https://api.strem.io/api/';
+  var syncCtime = null;
+  var syncKey = '';
+  var pushTimer = null;
+  var applyingSync = false;
+
+  function syncAccount() {
+    try {
+      var p = JSON.parse(localStorage.getItem('profile'));
+      if (typeof p === 'string') p = JSON.parse(p);
+      return p && p.auth && p.auth.key ? { key: p.auth.key, id: (p.auth.user && p.auth.user._id) || 'user' } : null;
+    } catch (e) { return null; }
+  }
+  function stremioApi(method, body) {
+    return fetch(STREMIO_API + method, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json(); })
+      .then(function (d) { if (d.error) throw new Error(d.error.message); return d.result; });
+  }
+  function syncedAt(acc) {
+    try { return (JSON.parse(localStorage.getItem(SYNCED_AT_KEY)) || {})[acc.id] || 0; } catch (e) { return 0; }
+  }
+  function setSyncedAt(acc, t) {
+    var all = {};
+    try { all = JSON.parse(localStorage.getItem(SYNCED_AT_KEY)) || {}; } catch (e) {}
+    all[acc.id] = t;
+    localStorage.setItem(SYNCED_AT_KEY, JSON.stringify(all));
+  }
+  function toBase64(text) {
+    var bytes = new TextEncoder().encode(text);
+    var s = '';
+    for (var i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+    return btoa(s);
+  }
+  function fromBase64(b64) {
+    var s = atob(b64);
+    var bytes = new Uint8Array(s.length);
+    for (var i = 0; i < s.length; i++) bytes[i] = s.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  }
+  // A Library entry in the exact shape Stremio's own entries have.
+  function syncRecord(data) {
+    var now = new Date().toISOString();
+    return {
+      _id: SYNC_ID, name: 'Stremio Plus settings', type: 'other', posterShape: 'poster',
+      poster: 'data:application/json;base64,' + toBase64(JSON.stringify(data)),
+      removed: true, temp: true, _ctime: syncCtime || now, _mtime: now,
+      state: { lastWatched: null, timeWatched: 0, timeOffset: 0, overallTimeWatched: 0, timesWatched: 0, flaggedWatched: 0,
+        duration: 0, video_id: null, watched: null, noNotif: true },
+      behaviorHints: { defaultVideoId: null, featuredVideoId: null, hasScheduledVideos: false },
+    };
+  }
+
+  // Writes the synced choices here; true if anything the page reads at start changed.
+  // A choice the account doesn't have yet is kept as it is (and sent back with the rest).
+  function applySynced(settings) {
+    var changed = false;
+    applyingSync = true;
+    SYNC_KEYS.forEach(function (k) {
+      if (!Object.prototype.hasOwnProperty.call(settings, k)) return;
+      var v = String(settings[k]);
+      if (localStorage.getItem(k) === v) return;
+      localStorage.setItem(k, v);
+      changed = true;
+    });
+    applyingSync = false;
+    if (typeof settings.menuBarIcon === 'boolean') {
+      fetch('/__imdb/settings', { method: 'POST', headers: { 'x-imdbmod': '1', 'content-type': 'application/json' },
+        body: JSON.stringify({ menuBarIcon: settings.menuBarIcon }) }).catch(function () {});
+    }
+    return changed;
+  }
+
+  function pushSettings() {
+    var acc = syncAccount();
+    if (!acc) return;
+    fetch('/__imdb/settings', { headers: { 'x-imdbmod': '1' } }).then(function (r) { return r.json(); }, function () { return {}; })
+      .then(function (hs) {
+        var settings = {};
+        SYNC_KEYS.forEach(function (k) { var v = localStorage.getItem(k); if (v !== null) settings[k] = v; });
+        if (hs && typeof hs.menuBarIcon === 'boolean') settings.menuBarIcon = hs.menuBarIcon;
+        var t = Date.now();
+        return stremioApi('datastorePut', { authKey: acc.key, collection: 'libraryItem', changes: [syncRecord({ v: 1, t: t, settings: settings })] })
+          .then(function () { setSyncedAt(acc, t); if (!syncCtime) syncCtime = new Date(t).toISOString(); });
+      })
+      .catch(function () { /* offline: sent with the next change */ });
+  }
+  function schedulePush() {
+    clearTimeout(pushTimer);
+    pushTimer = setTimeout(pushSettings, 2000);
+  }
+
+  // On start (and after signing in): take the account's settings if they're newer than the
+  // ones here, otherwise send ours. Taking them reloads the page once so everything uses them.
+  function startSync() {
+    var acc = syncAccount();
+    if (!acc) return;
+    stremioApi('datastoreGet', { authKey: acc.key, collection: 'libraryItem', ids: [SYNC_ID], all: false }).then(function (items) {
+      var item = items && items[0];
+      var data = null;
+      if (item) {
+        syncCtime = item._ctime || null;
+        try { data = JSON.parse(fromBase64(String(item.poster || '').split(',')[1] || '')); } catch (e) {}
+      }
+      var mine = syncedAt(acc);
+      if (data && data.t && data.settings && data.t > mine) {
+        // Choices set here that the account doesn't have: send them back merged in.
+        var extra = SYNC_KEYS.some(function (k) { return localStorage.getItem(k) !== null && !(k in data.settings); });
+        var changed = applySynced(data.settings);
+        setSyncedAt(acc, data.t);
+        if (extra) pushSettings();
+        if (changed) setTimeout(function () { location.reload(); }, extra ? 1500 : 0);
+      } else if (!data || !data.t || data.t < mine || !mine) {
+        schedulePush();
+      }
+    }).catch(function () {});
+  }
+
+  // A synced choice changed here: send it (a moment later, so several changes go together).
+  var originalSetItem = Storage.prototype.setItem;
+  var originalRemoveItem = Storage.prototype.removeItem;
+  Storage.prototype.setItem = function (k) {
+    var result = originalSetItem.apply(this, arguments);
+    if (this === localStorage && !applyingSync && SYNC_KEYS.indexOf(k) >= 0) schedulePush();
+    return result;
+  };
+  Storage.prototype.removeItem = function (k) {
+    var result = originalRemoveItem.apply(this, arguments);
+    if (this === localStorage && !applyingSync && SYNC_KEYS.indexOf(k) >= 0) schedulePush();
+    return result;
+  };
+  function checkSyncAccount() {
+    var acc = syncAccount();
+    var key = acc ? acc.key : '';
+    if (key === syncKey) return;
+    syncKey = key;
+    if (acc) startSync();
   }
 
   // ---- Library: local files ----------------------------------------------------------
@@ -1119,6 +1268,7 @@
       addSimilarRow();
       addLocalFiles();
       addSettings();
+      checkSyncAccount();
       if (isPlayer() && on('audio')) addAudioButton();
       else {
         if (popover) closeAudio();
