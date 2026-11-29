@@ -65,7 +65,9 @@
     '.imdbmod-sort.on { background: #f5c518; color: #000; }',
     '.imdbmod-watched svg { width: 1.2rem; height: 1.2rem; flex: none; }',
     '.imdbmod-watched.on { background: var(--accent-color, var(--primary-accent-color)); color: #fff; }',
-    '.imdbmod-libbar { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.5rem; margin-left: 1.5rem; overflow: visible; }',
+    // Library: our filters get their own line under Stremio's controls, left-aligned with them.
+    '[class*="selectable-inputs-container"]:has(> .imdbmod-libbar) { flex-wrap: wrap; row-gap: 1rem; }',
+    '.imdbmod-libbar { flex: 0 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.5rem; overflow: visible; }',
     '.imdbmod-libbar .imdbmod-sort { margin-left: 0; }',
     // Open dropdown list: Stremio's Dropdown and Option styles.
     '.imdbmod-menu { position: relative; flex: 0 1 auto; min-width: 11rem; height: 3rem; border-radius: 2.75rem; overflow: visible !important;',
