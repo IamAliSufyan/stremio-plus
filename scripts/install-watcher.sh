@@ -29,14 +29,9 @@ WATCHER="$APP/Contents/Resources/watcher.sh"
 
 xml() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' <<<"$1"; }
 
-# Already installed for this app path and running: nothing to do.
-if [[ -f "$PLIST" ]] && grep -qF "<string>$(xml "$WATCHER")</string>" "$PLIST" \
-   && launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1; then
-  exit 0
-fi
-
-mkdir -p "$HOME/Library/LaunchAgents"
-cat > "$PLIST" <<EOF
+# The app version is part of the arguments, so an update restarts the watcher with its new code.
+VERSION=$(defaults read "$APP/Contents/Info" CFBundleShortVersionString 2>/dev/null || echo 0)
+NEW_PLIST=$(cat <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -49,6 +44,7 @@ cat > "$PLIST" <<EOF
     <string>[ -f "\$0" ] &amp;&amp; exec /bin/bash "\$0" "\$1"; exit 0</string>
     <string>$(xml "$WATCHER")</string>
     <string>$(xml "$APP")</string>
+    <string>$(xml "$VERSION")</string>
   </array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
@@ -56,5 +52,14 @@ cat > "$PLIST" <<EOF
 </dict>
 </plist>
 EOF
+)
+
+# Already installed for this app and version, and running: nothing to do.
+if [[ -f "$PLIST" ]] && [[ "$(cat "$PLIST")" == "$NEW_PLIST" ]] && launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1; then
+  exit 0
+fi
+
+mkdir -p "$HOME/Library/LaunchAgents"
+printf '%s\n' "$NEW_PLIST" > "$PLIST"
 launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
 launchctl bootstrap "$DOMAIN" "$PLIST"

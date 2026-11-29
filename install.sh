@@ -19,6 +19,11 @@ cleanup_old() {
 if [[ "${1:-}" == "--uninstall" ]]; then
   bash scripts/install-watcher.sh --remove
   bash scripts/stremio-icon.sh remove
+  # Stremio gets its Dock place and stremio:// links back.
+  for s in /Applications/Stremio.app "$HOME/Applications/Stremio.app"; do
+    [[ -d "$s" ]] && { bash scripts/watcher.sh --dock restore "/Applications/$APP_NAME" "$s" || true; }
+  done
+  /usr/bin/osascript -l JavaScript -e "ObjC.import('CoreServices'); \$.LSSetDefaultHandlerForURLScheme(\$('stremio'), \$('com.westbridge.stremio5-mac'))" >/dev/null 2>&1 || true
   stop_helper
   cleanup_old
   rm -rf "/Applications/$APP_NAME" "$HOME/Library/Logs/StremioPlus.log" "$HOME/Library/Logs/StremioPlus-server.log" \
@@ -47,4 +52,4 @@ touch "/Applications/$APP_NAME"
 # If the modded Stremio is open, start the new helper right away (it was stopped above).
 if pgrep -f -- "--webui-url=http://127.0.0.1:11480" >/dev/null; then open -a "/Applications/$APP_NAME"; fi
 echo "Installed to /Applications/$APP_NAME."
-echo "Open Stremio as usual: the mod loads automatically. Sign in once the first time."
+echo "Open Stremio as usual: the mod loads automatically, signed in with your Stremio account."

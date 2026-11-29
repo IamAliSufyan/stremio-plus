@@ -8,8 +8,8 @@
 
 ▶️ [Watch the full-quality video (MP4, 13 s)](docs/media/stremio-imdb-demo.mp4)
 
-> [!WARNING]
-> **Sign in to Stremio once after installing.** The mod opens Stremio from a local address, so it can't reuse the login saved by the normal Stremio app. The first time, you'll appear logged out and the mod shows a **Sign in** button. Sign in once: your library, addons and watch progress sync back from your Stremio account.
+> [!NOTE]
+> **You stay signed in.** The first time the mod opens, it starts with the account, addons and Library you already have in Stremio on this Mac, so there's nothing to sign in to again. If Stremio wasn't signed in on this Mac, the mod shows a **Sign in** button.
 
 ## What you get
 
@@ -26,7 +26,7 @@
 - **Menu bar icon.** While you watch or download, a small icon in the menu bar shows play, pause or a buffering spinner, with a progress ring for downloads. Click it for the download list. It disappears when nothing is happening.
 - **Download button in the player.** One click in the player's bottom bar starts the download, with no browser tab, and a progress ring shows how far it is. Click it again to jump to that download. Stremio's own **Download video** menu item does the same.
 - **Downloads manager inside Stremio.** A ⬇ button in the top bar of every tab (animated while something downloads) opens your downloads with progress, speed and time left, plus pause, resume, cancel, Play and Show in Finder. **Downloads keep going after you close Stremio.** The first time you download, you choose where files are saved; change it any time with **Change** (new downloads go to the new folder; ones in progress finish where they started).
-- **Works from the normal Stremio icon.** After setup, open Stremio as usual (Dock, Launchpad, Spotlight) and the mod loads by itself.
+- **Works from the normal Stremio icon.** After setup, open Stremio as usual (Dock, Launchpad, Spotlight) and the mod loads by itself. `stremio://` links open with the mod too. If Stremio is in your Dock, Stremio Plus offers once to take its place there, so Stremio starts with the mod straight away.
 - **You can tell it's modded.** While the mod is installed, Stremio shows the Stremio Plus icon (Stremio's icon with a plus badge) in the Dock and Finder.
 - **Safe and easy to undo.** Stremio's code and signature are never modified (the icon is a standard Finder custom icon), and ratings come from data Stremio already loads. No API keys, no accounts, nothing sent anywhere.
 
@@ -56,7 +56,7 @@ This builds **Stremio Plus.app**, puts it in Applications and sets everything up
 
 ### After installing
 
-After the first launch you don't need the Stremio Plus icon any more: **open Stremio the way you always do and the mod loads automatically.** Sign in once, as described in the note at the top.
+After the first launch you don't need the Stremio Plus icon any more: **open Stremio the way you always do and the mod loads automatically.** You stay signed in, as described in the note at the top.
 
 ## How to use it
 
@@ -101,25 +101,25 @@ If you installed from the terminal:
 ./install.sh --uninstall
 ```
 
-If you installed from the DMG, drag **Stremio Plus** from Applications to the Trash. Within a second, the background helper puts Stremio's original icon back and stops itself. To also remove its small login item:
+If you installed from the DMG, drag **Stremio Plus** from Applications to the Trash. Within a few seconds, the background helper puts Stremio's original icon back, gives Stremio its Dock place and `stremio://` links back, and stops itself. To also remove its small login item:
 
 ```bash
 launchctl bootout gui/$(id -u)/io.github.iamalisufyan.stremio-plus.watcher; rm ~/Library/LaunchAgents/io.github.iamalisufyan.stremio-plus.watcher.plist
 ```
 
-Uninstalling also puts Stremio's original icon back. Stremio's code was never modified, so it works exactly as before.
+Uninstalling also puts Stremio's original icon, Dock place and `stremio://` links back. Stremio's code was never modified, so it works exactly as before.
 
 ## Troubleshooting
 
 - **No badges:** quit Stremio and open **Stremio Plus** from Applications once. If Stremio was already open, it restarts it with the mod.
-- **Logged out:** this is expected the first time. Use the **Sign in** button.
+- **Logged out:** the mod copies your sign-in from Stremio only if Stremio was signed in on this Mac. Otherwise use the **Sign in** button.
 - **Helper log:** `~/Library/Logs/StremioPlus.log` (streaming server: `~/Library/Logs/StremioPlus-server.log`)
 - **"Downloads aren't available right now":** quit Stremio and open it again, so it starts with the mod's streaming server.
 - **After a Stremio redesign:** the selectors in `mod.js` may need updating. Issues and pull requests are welcome.
 
 ## Limitations
 
-- **Opening plain Stremio briefly restarts it.** The mod notices Stremio was opened without it and reopens it with the mod, which takes about 3–5 seconds. If a `stremio://` link opened Stremio, click it again after the restart.
+- **Opening plain Stremio is caught and reopened.** Stremio can only load the mod when it starts, so if plain Stremio is opened (for example from Spotlight), the mod closes it within about half a second, usually before its window shows, and opens it again with the mod. Opening **Stremio Plus**, or Stremio from the Dock after letting Stremio Plus take its place, avoids this.
 - **macOS only** for now. The scripts would work with Windows or Linux Stremio 5 launched with `--webui-url`, but there's no launcher for those yet.
 - Ratings show for catalogs that include `imdbRating` in their data. Most Cinemeta-based catalogs do.
 
@@ -132,7 +132,9 @@ Stremio 5 for macOS is a native shell that shows the official web UI from `web.s
   - `features.js` adds Edit home rows, the More like this row and the player's audio panel, plus the shared look of the mod's dialogs, buttons, checkboxes and switches, which copy Stremio's own components and theme colours. Audio delay and night mode are mpv commands (Stremio's Mac app plays video with mpv), sent the same way Stremio's own player sends them; a change only shows as working once mpv reports it back.
   - `worker-hook.js` is added to the start of Stremio's `worker.js`. It reads `imdbRating` from the catalog responses Stremio already fetches and passes it to the page with a `BroadcastChannel`.
 - The **Stremio Plus** app (an AppleScript launcher built by `build.sh` from `scripts/launcher.applescript`) checks that Stremio 5 is installed, starts the helper with Stremio's own Node.js, and opens Stremio with `--webui-url=http://127.0.0.1:11480/`.
-- A LaunchAgent (`scripts/watcher.sh`) checks once a second whether Stremio is running without the mod and, if so, reopens it with the mod. It isn't installed when the app runs straight from the DMG.
+- A LaunchAgent (`scripts/watcher.sh`) runs a small native watcher (`scripts/stremio-watch.swift`) that macOS notifies the moment Stremio starts. If Stremio started without the mod, it closes it before its window appears and reopens it with the mod. It isn't installed when the app runs straight from the DMG.
+- Stremio Plus is the default app for `stremio://` links and passes them to Stremio with the mod.
+- **Sign-in carried over:** Stremio keeps the account in its page's local storage, which is kept separately for each address. On the mod's first open, the helper reads plain Stremio's copy (read-only, from WebKit's files on this Mac) and the page starts with it, before Stremio's own code runs. Only the mod's own page can ask for it, and it never leaves the Mac.
 - **Downloads:** Stremio's streaming server (`server.js` inside Stremio, which has a built-in download manager) is started by the helper instead of by Stremio, and Stremio is opened with `--server-url` pointing at it. So the server, and your downloads, keep running after Stremio closes. `downloads.js` adds the player button and the Downloads panel. `worker-hook.js` passes it the download link Stremio computes for the stream playing now, so every stream type Stremio can download works.
 - **Menu bar icon:** a tiny native app (`scripts/status-icon.swift`, built into the helper folder) that the helper starts and stops. The page tells the helper what the player is doing once a second; the icon reads that and the download progress from the helper. macOS only lets an app change its own Dock icon, which is why it lives in the menu bar.
 - **Season downloads:** the page asks your own addons for each episode's sources and sends the chosen list to the helper, which keeps it in its settings file and starts the next episode when one finishes.

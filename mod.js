@@ -5,6 +5,33 @@
   if (window.__imdbMod) return;
   window.__imdbMod = true;
 
+  // First open: start signed in, with the same addons and Library as plain Stremio.
+  // Stremio keeps these in local storage, separately for each address, and the mod's page
+  // has a different address. This runs before Stremio's own code reads the storage. It
+  // happens once: after that, signing out in the mod stays signed out.
+  (function carryLogin() {
+    var CARRIED = 'imdbmod.loginCarried';
+    if (localStorage.getItem(CARRIED)) return;
+    try {
+      var p = JSON.parse(localStorage.getItem('profile'));
+      if (typeof p === 'string') p = JSON.parse(p);
+      if (p && p.auth && p.auth.key) { localStorage.setItem(CARRIED, '1'); return; }
+    } catch (e) { /* no profile yet */ }
+    var items = null;
+    try {
+      var xhr = new XMLHttpRequest();
+      xhr.open('GET', '/__imdb/carry-login', false);   // synchronous on purpose: before Stremio starts
+      xhr.setRequestHeader('x-imdbmod', '1');
+      xhr.send();
+      items = JSON.parse(xhr.responseText).items;
+    } catch (e) { return; }
+    if (!items) return;                                 // plain Stremio isn't signed in: try again next time
+    try {
+      Object.keys(items).forEach(function (k) { localStorage.setItem(k, items[k]); });
+      localStorage.setItem(CARRIED, '1');
+    } catch (e) { /* storage full: Stremio's own sign-in still works */ }
+  })();
+
   var RATINGS_KEY = 'imdbmod.ratings';
   var SORT_KEY = 'imdbmod.sort';
   var MAX_SAVED = 20000;

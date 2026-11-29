@@ -67,6 +67,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'content-type': 'application/javascript', 'cache-control': 'no-store' });
       return res.end(fs.readFileSync(MOD_JS) + '\n' + fs.readFileSync(DOWNLOADS_JS) + '\n' + fs.readFileSync(FEATURES_JS));
     }
+    if (url.pathname === '/__imdb/carry-login') return handleCarryLogin(req, res);
     if (url.pathname.startsWith('/__imdb/downloads/')) return handleDownloads(req, res, url);
     // No service worker: it would cache the UI and keep stale copies around.
     if (/service-worker\.js$|\/sw\.js$/.test(url.pathname)) {
@@ -98,6 +99,92 @@ const server = http.createServer(async (req, res) => {
     res.end('Stremio Plus helper: could not reach web.stremio.com');
   }
 });
+
+// ---- Sign-in carried over from plain Stremio ---------------------------------
+// Stremio keeps the account, addons and Library in its page's local storage, kept
+// separately for each address. Plain Stremio's page runs at 127.0.0.1:11470, the mod's at
+// 127.0.0.1:PORT, so the mod would start signed out. On its first open the page asks for
+// plain Stremio's copy (read-only, straight from WebKit's files) and starts with it.
+
+const WEBKIT_STORE = process.env.STREMIO_PLUS_WEBKIT_STORE ||   // env only for tests
+  path.join(os.homedir(), 'Library/WebKit/com.westbridge.stremio5-mac/WebsiteData/Default');
+
+// WebKit's "origin" file: protocol, host and optional port, each string as
+// [u32 length][u8 latin1 flag][bytes], the port as [u8 has-port][u16 little-endian].
+function readOrigin(file) {
+  const b = fs.readFileSync(file);
+  let at = 0;
+  function str() {
+    const len = b.readUInt32LE(at); const latin1 = b[at + 4] === 1; at += 5;
+    const bytes = b.subarray(at, at + (latin1 ? len : len * 2)); at += bytes.length;
+    return latin1 ? bytes.toString('latin1') : bytes.toString('utf16le');
+  }
+  const protocol = str(); const host = str();
+  const port = b[at] === 1 ? b.readUInt16LE(at + 1) : 0;
+  return { protocol, host, port };
+}
+
+function readLocalStorage(db) {
+  return new Promise((resolve) => {
+    execFile('/usr/bin/sqlite3', ['-readonly', '-noheader', '-separator', '\t', 'file:' + db + '?mode=ro',
+      'select hex(key), hex(value) from ItemTable'], { maxBuffer: 256 * 1024 * 1024 }, (err, out) => {
+      if (err) return resolve(null);
+      const items = {};
+      out.split('\n').forEach((line) => {
+        const [k, v] = line.split('\t');
+        if (!k || v === undefined) return;
+        items[Buffer.from(k, 'hex').toString('utf8')] = Buffer.from(v, 'hex').toString('utf16le');   // values are UTF-16
+      });
+      resolve(items);
+    });
+  });
+}
+
+function signedIn(items) {
+  try {
+    let p = JSON.parse(items.profile);
+    if (typeof p === 'string') p = JSON.parse(p);
+    return !!(p && p.auth && p.auth.key);
+  } catch (e) { return false; }
+}
+
+// Plain Stremio's signed-in copy: 127.0.0.1:11470 first, then localhost:11470, then any other.
+async function plainStremioStorage() {
+  let dirs = [];
+  try { dirs = fs.readdirSync(WEBKIT_STORE); } catch (e) { return null; }
+  const found = [];
+  for (const d of dirs) {
+    const base = path.join(WEBKIT_STORE, d, d);
+    let origin;
+    try { origin = readOrigin(path.join(base, 'origin')); } catch (e) { continue; }
+    if (origin.port === PORT) continue;                       // the mod's own copy
+    const db = path.join(base, 'LocalStorage/localstorage.sqlite3');
+    if (!fs.existsSync(db)) continue;
+    const rank = origin.host === '127.0.0.1' && origin.port === 11470 ? 0 : origin.port === 11470 ? 1 : 2;
+    found.push({ rank, db });
+  }
+  found.sort((a, b) => a.rank - b.rank);
+  for (const f of found) {
+    const items = await readLocalStorage(f.db);
+    if (items && signedIn(items)) {
+      Object.keys(items).forEach((k) => { if (k.startsWith('imdbmod.')) delete items[k]; });
+      return items;
+    }
+  }
+  return null;
+}
+
+async function handleCarryLogin(req, res) {
+  // Only the mod's own page: the custom header can't be sent by other sites without CORS,
+  // and the Host check stops a site that points its own name at 127.0.0.1.
+  const host = req.headers.host || '';
+  if (req.headers['x-imdbmod'] !== '1' || (host !== '127.0.0.1:' + PORT && host !== 'localhost:' + PORT)) {
+    return sendJson(res, 403, { error: 'forbidden' });
+  }
+  const items = await plainStremioStorage();
+  console.log(new Date().toISOString(), 'carry-login:', items ? 'found a signed-in copy' : 'none');
+  sendJson(res, 200, { items: items || null });
+}
 
 // ---- Downloads -------------------------------------------------------------
 

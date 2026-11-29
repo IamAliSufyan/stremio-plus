@@ -4,13 +4,24 @@
 -- 3. Opens Stremio with --webui-url pointing at the helper, and --server-url
 --    pointing at the streaming server the helper runs (so downloads keep going
 --    after Stremio is closed).
+-- 4. Opens stremio:// links (it is their default app), so a link starts Stremio with
+--    the mod straight away instead of plain Stremio being restarted.
 
 property stremioBundleId : "com.westbridge.stremio5-mac"
+property plusBundleId : "io.github.iamalisufyan.stremio-plus"
 property downloadURL : "https://www.stremio.com/downloads"
 property port : "11480"
 property serverURL : "http://127.0.0.1:11470/"
 
 on run
+	launchStremio("")
+end run
+
+on open location linkURL
+	launchStremio(linkURL)
+end open location
+
+on launchStremio(linkURL)
 	set webui to "http://127.0.0.1:" & port & "/"
 	set stremioPath to findStremio()
 
@@ -56,6 +67,29 @@ on run
 	do shell script "/bin/bash " & quoted form of (resourcesDir & "stremio-icon.sh") & " set " & ¬
 		quoted form of stremioPath & " " & quoted form of (POSIX path of (path to me)) & " >/dev/null 2>&1 || true"
 
+	-- Once: open stremio:// links with Stremio Plus, and offer to put Stremio Plus in the
+	-- Dock in place of Stremio, so Stremio starts with the mod instead of being restarted.
+	set myPath to POSIX path of (path to me)
+	set setupMark to "$HOME/Library/Application Support/StremioPlus/launch-setup-done"
+	if myPath does not start with "/Volumes/" then
+		if (do shell script "[ -e \"" & setupMark & "\" ] && echo yes || echo no") is "no" then
+			do shell script "mkdir -p \"$HOME/Library/Application Support/StremioPlus\"; touch \"" & setupMark & "\""
+			do shell script "/usr/bin/osascript -l JavaScript -e " & quoted form of ¬
+				("ObjC.import('CoreServices'); $.LSSetDefaultHandlerForURLScheme($('stremio'), $('" & plusBundleId & "'))") & " >/dev/null 2>&1 || true"
+			set watcherSh to resourcesDir & "watcher.sh"
+			if (do shell script "/bin/bash " & quoted form of watcherSh & " --dock has " & quoted form of myPath & " " & ¬
+				quoted form of stremioPath & " && echo yes || echo no") is "yes" then
+				set answer to button returned of (display dialog "Put Stremio Plus in the Dock in place of Stremio?" & return & return & ¬
+					"Stremio then opens with Stremio Plus straight away, instead of opening and restarting. It looks and works the same." ¬
+					buttons {"Not Now", "Use Stremio Plus"} default button "Use Stremio Plus" with title "Stremio Plus" with icon note)
+				if answer is "Use Stremio Plus" then
+					do shell script "/bin/bash " & quoted form of watcherSh & " --dock swap " & quoted form of myPath & " " & ¬
+						quoted form of stremioPath & " >/dev/null 2>&1 || true"
+				end if
+			end if
+		end if
+	end if
+
 	-- Start the helper unless it is already running.
 	set helperJs to (POSIX path of (path to me)) & "Contents/Resources/helper/server.js"
 	set nodeBin to findNode(stremioPath)
@@ -76,6 +110,7 @@ on run
 	try
 		do shell script "/usr/bin/pgrep -f -- '--server-url=" & serverURL & "'"
 		tell application id stremioBundleId to activate
+		openLink(stremioPath, linkURL)
 		return
 	end try
 
@@ -100,7 +135,18 @@ on run
 
 	do shell script "open -a " & quoted form of stremioPath & " --args --webui-url=" & webui & ¬
 		" --server-url=" & serverURL & " --server-ipc-key=" & quoted form of serverKey
-end run
+	openLink(stremioPath, linkURL)
+end launchStremio
+
+-- Hands a stremio:// link to the running (modded) Stremio.
+on openLink(stremioPath, linkURL)
+	if linkURL is "" then return
+	repeat 50 times
+		if application id stremioBundleId is running then exit repeat
+		delay 0.2
+	end repeat
+	do shell script "open -a " & quoted form of stremioPath & " " & quoted form of linkURL
+end openLink
 
 on findStremio()
 	set candidates to do shell script "{ /usr/bin/mdfind \"kMDItemCFBundleIdentifier == '" & stremioBundleId & "'\" 2>/dev/null; " & ¬

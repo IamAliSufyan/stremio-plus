@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 NAME="Stremio Plus"
-VERSION="1.6.4"
+VERSION="1.7.0"
 BUNDLE_ID="io.github.iamalisufyan.stremio-plus"
 
 # Find Stremio's icon file (its name differs between Stremio versions).
@@ -43,6 +43,13 @@ done
 lipo -create build/status-icon-arm64 build/status-icon-x86_64 -output "$APP/Contents/Resources/helper/status-icon"
 rm -f build/status-icon-arm64 build/status-icon-x86_64
 
+# Watcher that catches Stremio opened without the mod (Apple Silicon + Intel)
+for arch in arm64 x86_64; do
+  swiftc -O -target "$arch-apple-macos11" scripts/stremio-watch.swift -o "build/stremio-watch-$arch"
+done
+lipo -create build/stremio-watch-arm64 build/stremio-watch-x86_64 -output "$APP/Contents/Resources/stremio-watch"
+rm -f build/stremio-watch-arm64 build/stremio-watch-x86_64
+
 # 3. Icon: Stremio icon + IMDb badge
 if [[ -n "$STREMIO_ICNS" && -f "$STREMIO_ICNS" ]]; then
   swift scripts/make-icon.swift "$STREMIO_ICNS" build/AppIcon.iconset
@@ -65,6 +72,14 @@ PLIST="$APP/Contents/Info.plist"
   || /usr/libexec/PlistBuddy -c "Add :CFBundleIdentifier string $BUNDLE_ID" "$PLIST"
 /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $VERSION" "$PLIST" 2>/dev/null \
   || /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$PLIST"
+
+# stremio:// links open Stremio Plus, which passes them to Stremio with the mod.
+/usr/libexec/PlistBuddy -c "Delete :CFBundleURLTypes" "$PLIST" 2>/dev/null || true
+/usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" \
+  -c "Add :CFBundleURLTypes:0 dict" \
+  -c "Add :CFBundleURLTypes:0:CFBundleURLName string Stremio" \
+  -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" \
+  -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string stremio" "$PLIST"
 
 # 5. Ad-hoc signature (needed after editing the bundle)
 codesign --force --deep --sign - "$APP"
