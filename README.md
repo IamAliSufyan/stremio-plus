@@ -10,8 +10,7 @@
 
 > [!NOTE]
 > **Set it up once, then just open Stremio.** After you open Stremio Plus the first time, Stremio always opens with the mod, however you open it: Dock, Launchpad, Spotlight, Finder or a `stremio://` link. You don't need the Stremio Plus icon again.
->
-> **No second sign-in.** The mod starts with the account, addons and Library you already have in Stremio on this Mac. Only if Stremio wasn't signed in on this Mac does the mod show a **Sign in** button.
+
 
 ## What you get
 
