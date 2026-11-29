@@ -354,14 +354,39 @@
     if (row && stremioClasses) row.style.setProperty('--imdbmod-poster-width', boardPosterWidth(stremioClasses) + 'px');
   });
 
-  // ---- Player: audio delay and night mode ---------------------------------------------
+  // ---- Player: audio delay, night mode and dialogue boost ------------------------------
   // Stremio's Mac app plays with mpv and lets its page send mpv commands through
   // chrome.webview (the same way Stremio's own player does). A change only shows as
   // done once mpv reports the new value back.
 
   var NIGHT_KEY = 'imdbmod.nightMode';
   var NIGHT_FILTER = '@plusnight:lavfi=[dynaudnorm=f=200:g=21:m=8]';   // evens out loud and quiet sounds
-  var audio = { delay: 0, night: localStorage.getItem(NIGHT_KEY) === '1', observing: false };
+  // Dialogue boost: in 5.1 / 7.1 sound the voices are in the centre channel, so raise it
+  // (+6 dB) and lower the others a little (-3 dB): voices about 9 dB clearer, same loudness.
+  var VOICE_KEY = 'imdbmod.dialogueBoost';
+  var LAYOUTS = { '3.0': 'fl-fr-fc', '3.1': 'fl-fr-fc-lfe', '4.0': 'fl-fr-fc-bc', '4.1': 'fl-fr-fc-lfe-bc', '5.0': 'fl-fr-fc-bl-br',
+    '5.0(side)': 'fl-fr-fc-sl-sr', '5.1': 'fl-fr-fc-lfe-bl-br', '5.1(side)': 'fl-fr-fc-lfe-sl-sr', '6.0': 'fl-fr-fc-bc-sl-sr',
+    '6.1': 'fl-fr-fc-lfe-bc-sl-sr', '7.0': 'fl-fr-fc-bl-br-sl-sr', '7.1': 'fl-fr-fc-lfe-bl-br-sl-sr', '7.1(wide)': 'fl-fr-fc-lfe-bl-br-flc-frc' };
+  var audio = { delay: 0, night: localStorage.getItem(NIGHT_KEY) === '1', voice: localStorage.getItem(VOICE_KEY) === '1', layout: '', observing: false };
+  // The mpv filter for the video's channel layout ("5.1(side)" or "fl-fr-fc-..."), or '' without a centre channel.
+  function voiceFilter(layout) {
+    var names = String(LAYOUTS[layout] || layout || '').toLowerCase().split('-');
+    var centre = names.indexOf('fc');
+    if (centre < 0 || names.length < 3) return '';
+    return '@plusvoice:lavfi=[pan=' + names.map(function (n) { return n.toUpperCase(); }).join('+') + '|' +
+      names.map(function (n, i) { return 'c' + i + '=' + (i === centre ? '2' : '0.7') + '*c' + i; }).join('|') + ']';
+  }
+  function applyVoice() {
+    mpv('mpv-command', ['af', 'remove', '@plusvoice']);
+    var filter = audio.voice && voiceFilter(audio.layout);
+    if (filter) { mpv('mpv-command', ['af', 'add', filter]); expectReply('af'); }
+  }
+  function setVoice(on) {
+    audio.voice = on;
+    localStorage.setItem(VOICE_KEY, on ? '1' : '0');
+    applyVoice();
+    renderAudio();
+  }
   var popover = null;
   var lastPlayer = '';
   var waiting = {};                                // mpv property -> time we asked it to change
@@ -380,6 +405,11 @@
     var args = msg && msg.args;
     if (!Array.isArray(args) || args[0] !== 'mpv-prop-change' || !args[1]) return;
     var name = args[1].name;
+    if (name === 'audio-params/channels') {             // a new video, or another audio track
+      var layout = String(args[1].data || '');
+      if (layout !== audio.layout) { audio.layout = layout; if (audio.voice) applyVoice(); renderAudio(); }
+      return;
+    }
     if (name !== 'audio-delay' && name !== 'af') return;
     delete waiting[name];
     unconfirmed = false;
@@ -392,6 +422,7 @@
     channel.addEventListener('message', onShellMessage);
     mpv('mpv-observe-prop', 'audio-delay');
     mpv('mpv-observe-prop', 'af');
+    mpv('mpv-observe-prop', 'audio-params/channels');
   }
   function expectReply(name) {
     var at = waiting[name] = Date.now();
@@ -419,6 +450,7 @@
     // A new video: audio delay starts at 0 again; night mode carries over.
     if (location.hash !== lastPlayer) {
       lastPlayer = location.hash;
+      audio.layout = '';                            // reported again once the new video's sound starts
       if (audio.delay) setDelay(0);
       if (audio.night) setTimeout(function () { mpv('mpv-command', ['af', 'add', NIGHT_FILTER]); }, 1500);
     }
@@ -429,7 +461,7 @@
     button.className = (sample ? sample.className.split(' ')[0] + ' ' : '') + 'imdbmod-audio-btn';
     button.setAttribute('role', 'button');
     button.tabIndex = 0;
-    button.title = 'Audio delay and night mode';
+    button.title = 'Audio delay, night mode and dialogue boost';
     button.innerHTML = ICON.audio;
     var size = sample && sample.querySelector('svg') ? sample.querySelector('svg').getBoundingClientRect().width : 0;
     if (size > 0) button.style.setProperty('--imdbmod-icon', size.toFixed(2) + 'px');
@@ -453,6 +485,7 @@
       if (what === 'plus') setDelay(audio.delay + 0.05);
       if (what === 'reset') setDelay(0);
       if (what === 'night') setNight(!audio.night);
+      if (what === 'voice' && !b.disabled) setVoice(!audio.voice);
     });
     document.body.appendChild(popover);
     document.addEventListener('mousedown', outsideAudio, true);
@@ -476,7 +509,17 @@
       (ms ? '<button type="button" class="imdbmod-text-button" data-audio="reset">Reset to 0</button>' : '') +
       '<div class="imdbmod-audio-row"><div class="imdbmod-audio-text"><div class="imdbmod-audio-title">Night mode</div><div class="imdbmod-muted">Quiet dialogue louder, loud scenes softer</div></div>' +
       '<button type="button" class="imdbmod-toggle' + (audio.night ? ' imdbmod-checked' : '') + '" role="switch" aria-checked="' + audio.night + '" data-audio="night" aria-label="Night mode"></button></div>' +
+      voiceRow() +
       (unconfirmed ? '<p class="imdbmod-audio-warn">Stremio\'s player didn\'t confirm this change, so it may not work in this version of Stremio.</p>' : '');
+  }
+
+  function voiceRow() {
+    var stereo = audio.layout && !voiceFilter(audio.layout);   // this video's sound has no centre channel
+    var note = stereo ? "Needs 5.1 or 7.1 sound. This video's sound is " + (audio.layout === 'stereo' ? 'stereo' : audio.layout) + '.'
+      : 'Clearer voices in 5.1 and 7.1 sound';
+    return '<div class="imdbmod-audio-row"><div class="imdbmod-audio-text"><div class="imdbmod-audio-title">Dialogue boost</div><div class="imdbmod-muted">' + esc(note) + '</div></div>' +
+      '<button type="button" class="imdbmod-toggle' + (audio.voice && !stereo ? ' imdbmod-checked' : '') + '" role="switch" aria-checked="' + (audio.voice && !stereo) +
+      '" data-audio="voice" aria-label="Dialogue boost"' + (stereo ? ' disabled' : '') + '></button></div>';
   }
 
   // ---- Styles -----------------------------------------------------------------------
@@ -534,6 +577,7 @@
     '  background-color: var(--foreground-color-primary, var(--primary-foreground-color)); transition: transform .1s ease-in-out; }',
     '.imdbmod-toggle.imdbmod-checked { background-color: var(--action-background-color, var(--secondary-accent-color)); }',
     '.imdbmod-toggle.imdbmod-checked::before { transform: translateX(1.5rem); }',
+    '.imdbmod-toggle:disabled { opacity: .4; cursor: default; }',
     '.imdbmod-toggle:focus-visible { outline: var(--focus-outline-size, 2px) solid var(--foreground-color-primary, var(--primary-foreground-color)); outline-offset: 2px; }',
     // Board rows
     '.imdbmod-rows-ordered { display: flex !important; flex-direction: column; }',
@@ -635,7 +679,7 @@
       ['seasonDownload', 'Download a whole season', "A button in a series' season bar that downloads every episode, one at a time."]] },
     { title: 'Player', rows: [
       ['playerDownload', 'Download button in the player', "Downloads the video you're watching."],
-      ['audio', 'Audio delay and night mode', "A button in the player's bottom bar, in Stremio's Mac app."]] },
+      ['audio', 'Audio delay, night mode and dialogue boost', "A button in the player's bottom bar, in Stremio's Mac app."]] },
   ];
   var helperSettings = null;                        // { version, downloadsDir, menuBarIcon } from the helper
 
@@ -843,7 +887,7 @@
   // (download folder, local folders, rating caches) aren't synced. Newest change wins.
 
   var SYNC_KEYS = ['imdbmod.features', 'imdbmod.boardRows', 'imdbmod.libraryFilter', 'imdbmod.sort', 'imdbmod.sourceFilters',
-    'imdbmod.sourceSort', 'imdbmod.watchedFilter', 'imdbmod.nightMode', 'imdbmod.localFiles'];
+    'imdbmod.sourceSort', 'imdbmod.watchedFilter', 'imdbmod.nightMode', 'imdbmod.dialogueBoost', 'imdbmod.localFiles'];
   var SYNC_ID = 'stremioplus:settings';
   var SYNCED_AT_KEY = 'imdbmod.syncedAt';          // account id -> time of the settings applied or sent last
   var STREMIO_API = 'https://api.strem.io/api/';
