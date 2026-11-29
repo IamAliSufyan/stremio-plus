@@ -10,6 +10,15 @@ These apply to everything we publish or show: the README, release notes, the web
 
 Keep the legal note in the README's Disclaimer section ("Download only content you have the right to download...") whenever the README is rewritten.
 
+## Privacy rule: the repo is public
+
+The GitHub repo is public, so nothing personal may be committed: not in code, comments, docs, commit messages, screenshots, logs or test data.
+
+1. **No personal or device details:** no home network addresses (IPs, hostnames), TV or phone model and serial numbers, adb addresses or keys, Wi-Fi names, account emails, local usernames or home-folder paths, Stremio auth keys, or anything that identifies the owner's devices or accounts. Use placeholders in docs and examples (`<tv-ip>`, `http://<computer>:11470`).
+2. **No secrets:** no API keys, tokens, passwords, signing keys or keystores, `local.properties`, `.env` files or adb keys. Keep them out with `.gitignore`.
+3. **Screenshots and videos:** no notifications, account names, avatars with personal photos, or device names visible.
+4. **Before every commit and push**, scan the staged diff (and new commit messages) for addresses, paths, emails and keys. If something slipped into history, tell the owner before rewriting history.
+
 ## Design rule: always use Stremio's own design system
 
 Everything the mod adds inside Stremio (panels, popups, dialogs, rows, buttons, menus, badges) must look like Stremio's own UI. No colours, font sizes, spacing or components of our own.

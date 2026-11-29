@@ -96,7 +96,7 @@ public class MainActivity extends Activity {
         if (rememberServerUrl(intent)) web.reload();
     }
 
-    // For testing: adb shell am start -n <app>/.MainActivity --es serverUrl http://192.168.1.10:11470
+    // For testing: adb shell am start -n <app>/.MainActivity --es serverUrl http://<computer>:11470
     private boolean rememberServerUrl(Intent intent) {
         String url = intent != null ? intent.getStringExtra(PREF_SERVER) : null;
         if (url == null) return false;

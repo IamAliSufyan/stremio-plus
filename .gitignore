@@ -7,3 +7,12 @@ demo/video/.hyperframes/
 demo/video/.thumbnails/
 demo/video/renders/
 demo/video/assets/
+# Private: personal notes and secrets never go in this public repo (see CLAUDE.md, Privacy rule)
+TODO.md
+local.properties
+.env
+.env.*
+*.keystore
+*.jks
+adbkey
+adbkey.pub
