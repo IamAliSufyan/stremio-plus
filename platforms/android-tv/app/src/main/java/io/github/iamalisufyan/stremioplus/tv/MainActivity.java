@@ -2,8 +2,8 @@ package io.github.iamalisufyan.stremioplus.tv;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
-import android.content.Intent;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.view.KeyEvent;
@@ -20,6 +20,10 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 
+import java.io.IOException;
+import java.net.HttpURLConnection;
+import java.net.URL;
+
 import dev.jdtech.mpv.MPVLib;
 
 /**
@@ -31,9 +35,6 @@ import dev.jdtech.mpv.MPVLib;
  * window.chrome.webview messages Stremio's desktop apps use (see ShellBridge).
  */
 public class MainActivity extends Activity {
-    static final String PREFS = "stremioplus";
-    static final String PREF_SERVER = "serverUrl";
-
     private WebView web;
     private ShellBridge bridge;
 
@@ -42,7 +43,6 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        rememberServerUrl(getIntent());
 
         startMpv();
 
@@ -67,12 +67,16 @@ public class MainActivity extends Activity {
         web.setInitialScale(Math.round(getResources().getDisplayMetrics().widthPixels * 100f / 1280));
 
         PagePatcher patcher = new PagePatcher(this, s.getUserAgentString());
-        bridge = new ShellBridge(web, this::serverUrl);
+        bridge = new ShellBridge(web);
         web.addJavascriptInterface(bridge, "StremioPlusShell");
         web.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 return patcher.intercept(request);
+            }
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                if (!serverChecked) { serverChecked = true; checkStreamingServer(); }
             }
         });
         // Stremio's service worker would serve the page from its cache, without our scripts.
@@ -90,22 +94,37 @@ public class MainActivity extends Activity {
         web.requestFocus();
     }
 
-    @Override
-    protected void onNewIntent(Intent intent) {
-        super.onNewIntent(intent);
-        if (rememberServerUrl(intent)) web.reload();
+    // ---- Streaming server ----------------------------------------------------------
+    // Stremio's page uses the streaming server at http://127.0.0.1:11470 by default. On the TV that
+    // is the one Stremio's own TV app runs in the background (we don't ship Stremio's server).
+    // It starts when the Stremio app is opened, so after the TV restarts it may not be running yet:
+    // say so, instead of streams failing without a reason.
+    static final String STREMIO_TV_APP = "com.stremio.one";
+    private boolean serverChecked;
+
+    private void checkStreamingServer() {
+        new Thread(() -> {
+            if (localServerAnswers()) return;
+            boolean hasStremio;
+            try { getPackageManager().getPackageInfo(STREMIO_TV_APP, 0); hasStremio = true; }
+            catch (PackageManager.NameNotFoundException e) { hasStremio = false; }
+            String message = hasStremio
+                    ? "Stremio's streaming server isn't running on this TV. Open the Stremio app once to start it, or choose another server in Settings → Streaming."
+                    : "No streaming server on this TV. Install Stremio's TV app, or choose a server on your network in Settings → Streaming.";
+            String js = "window.imdbmodToast&&window.imdbmodToast(" + PagePatcher.quote(message) + ")";
+            web.post(() -> web.evaluateJavascript(js, null));
+        }, "server-check").start();
     }
 
-    // For testing: adb shell am start -n <app>/.MainActivity --es serverUrl http://<computer>:11470
-    private boolean rememberServerUrl(Intent intent) {
-        String url = intent != null ? intent.getStringExtra(PREF_SERVER) : null;
-        if (url == null) return false;
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(PREF_SERVER, url.isEmpty() ? null : url).apply();
-        return true;
-    }
-
-    String serverUrl() {
-        return getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_SERVER, null);
+    private static boolean localServerAnswers() {
+        try {
+            HttpURLConnection c = (HttpURLConnection) new URL("http://127.0.0.1:11470/settings").openConnection();
+            c.setConnectTimeout(3000);
+            c.setReadTimeout(3000);
+            try { return c.getResponseCode() == 200; } finally { c.disconnect(); }
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     private void startMpv() {

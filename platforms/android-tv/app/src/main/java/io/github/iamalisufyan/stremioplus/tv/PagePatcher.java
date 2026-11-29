@@ -37,6 +37,12 @@ final class PagePatcher {
     /** Returns our own response for the requests we change, or null to let the WebView load it as usual. */
     WebResourceResponse intercept(WebResourceRequest request) {
         Uri url = request.getUrl();
+        // The streaming server of Stremio's TV app has no ffprobe set up (that app plays videos
+        // natively), and its /hlsv2/probe never answers. Answer "not available" right away, so
+        // Stremio's page skips the check and hands the stream to mpv, as it does when a probe fails.
+        if ("127.0.0.1".equals(url.getHost()) && url.getPort() == 11470 && "/hlsv2/probe".equals(url.getPath())) {
+            return text("application/json", 503, "{\"error\":\"Media probe isn't available on this server.\"}");
+        }
         if (!HOST.equals(url.getHost())) return null;
         String path = url.getPath() == null ? "/" : url.getPath();
         try {
@@ -97,10 +103,14 @@ final class PagePatcher {
     }
 
     private static WebResourceResponse text(String mime, String body) {
+        return text(mime, 200, body);
+    }
+
+    private static WebResourceResponse text(String mime, int status, String body) {
         Map<String, String> headers = new HashMap<>();
         headers.put("Cache-Control", "no-store");
         headers.put("Access-Control-Allow-Origin", "https://" + HOST);
-        return new WebResourceResponse(mime, "utf-8", 200, "OK", headers,
+        return new WebResourceResponse(mime, "utf-8", status, status == 200 ? "OK" : "Service Unavailable", headers,
                 new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8)));
     }
 

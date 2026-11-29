@@ -11,7 +11,6 @@ import org.json.JSONObject;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
-import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -42,13 +41,11 @@ final class ShellBridge implements MPVLib.EventObserver {
             "vo", "osc", "input-default-bindings", "input-vo-keyboard"));
 
     private final WebView web;
-    private final Supplier<String> serverUrl;
     private final Set<String> observed = new HashSet<>();
     private volatile boolean closed;
 
-    ShellBridge(WebView web, Supplier<String> serverUrl) {
+    ShellBridge(WebView web) {
         this.web = web;
-        this.serverUrl = serverUrl;
         MPVLib.addObserver(this);
     }
 
@@ -78,8 +75,6 @@ final class ShellBridge implements MPVLib.EventObserver {
     private void sendInit(int id) throws JSONException {
         JSONArray props = new JSONArray();
         props.put(prop("shellVersion", PagePatcher.VERSION));
-        String server = serverUrl.get();
-        if (server != null && !server.isEmpty()) props.put(prop("streamingServerUrl", server));
         JSONObject reply = new JSONObject()
                 .put("id", id).put("type", INIT)
                 .put("data", new JSONObject().put("transport", new JSONObject().put("properties", props)));
