@@ -9,7 +9,9 @@
 ▶️ [Watch the full-quality video (MP4, 13 s)](docs/media/stremio-imdb-demo.mp4)
 
 > [!NOTE]
-> **You stay signed in.** The first time the mod opens, it starts with the account, addons and Library you already have in Stremio on this Mac, so there's nothing to sign in to again. If Stremio wasn't signed in on this Mac, the mod shows a **Sign in** button.
+> **Set it up once, then just open Stremio.** After you open Stremio Plus the first time, Stremio always opens with the mod, however you open it: Dock, Launchpad, Spotlight, Finder or a `stremio://` link. You don't need the Stremio Plus icon again.
+>
+> **No second sign-in.** The mod starts with the account, addons and Library you already have in Stremio on this Mac. Only if Stremio wasn't signed in on this Mac does the mod show a **Sign in** button.
 
 ## What you get
 
@@ -38,7 +40,7 @@ You need **Stremio 5** for macOS in your Applications folder ([download Stremio]
 
 1. Download **Stremio-Plus.dmg** from the [latest release](https://github.com/IamAliSufyan/stremio-plus/releases/latest).
 2. Open it and drag **Stremio Plus** into **Applications**.
-3. Open **Stremio Plus** from Applications **once**. macOS may block it the first time because it isn't notarized by Apple. If it does, right-click the app and choose **Open**, or go to **System Settings → Privacy & Security → Open Anyway**.
+3. Open **Stremio Plus** from Applications **once**. That's the only time you need it: from then on, Stremio opens with the mod by itself. macOS may block it the first time because it isn't notarized by Apple. If it does, right-click the app and choose **Open**, or go to **System Settings → Privacy & Security → Open Anyway**.
 
 If Stremio isn't installed (or is older than version 5), the app shows a **Download Stremio** button that opens the official download page.
 
@@ -56,7 +58,7 @@ This builds **Stremio Plus.app**, puts it in Applications and sets everything up
 
 ### After installing
 
-After the first launch you don't need the Stremio Plus icon any more: **open Stremio the way you always do and the mod loads automatically.** You stay signed in, as described in the note at the top.
+After the first launch you don't need the Stremio Plus icon any more: **open Stremio the way you always do and it opens with the mod automatically**, signed in with your Stremio account. This keeps working after restarting your Mac.
 
 ## How to use it
 

@@ -385,9 +385,9 @@
     requestAnimationFrame(function () { scheduled = false; apply(); });
   }
 
-  // First run: the mod runs Stremio from a local address, so the login saved by
-  // the normal Stremio app isn't available here. Tell the user once and offer
-  // the login page. Skipped if the user is already signed in.
+  // First run when there was no sign-in to bring over (Stremio wasn't signed in on this
+  // Mac, see carryLogin above): tell the user once and offer the login page.
+  // Skipped if the user is already signed in.
   var NOTICE_KEY = 'imdbmod.loginNoticeShown';
   function isSignedIn() {
     try { var p = JSON.parse(localStorage.getItem('profile')); return !!(p && p.auth); } catch (e) { return false; }
@@ -398,8 +398,8 @@
 
     var box = window.imdbmodDialog('imdbmod-login-dialog',
       '<div class="imdbmod-modal-title">Sign in to Stremio</div><div class="imdbmod-modal-body">' +
-      '<p class="imdbmod-muted">Stremio Plus opens Stremio from a separate local address, so your existing Stremio login couldn\'t be carried over.</p>' +
-      '<p class="imdbmod-muted">Sign in once to get your library, addons and watch progress back. You only need to do this one time.</p></div>' +
+      '<p class="imdbmod-muted">Stremio isn\'t signed in on this Mac yet, so there was no account to bring over.</p>' +
+      '<p class="imdbmod-muted">Sign in to get your library, addons and watch progress. After that, Stremio stays signed in with the mod.</p></div>' +
       '<div class="imdbmod-modal-buttons"><button type="button" class="imdbmod-action imdbmod-action-secondary" data-close>Not now</button>' +
       '<button type="button" class="imdbmod-action" data-login>Sign in</button></div>',
       function (e) {
