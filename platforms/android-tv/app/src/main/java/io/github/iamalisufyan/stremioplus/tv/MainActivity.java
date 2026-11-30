@@ -113,7 +113,12 @@ public class MainActivity extends Activity {
     // task is what lets this app return to the front on Android 10+ (opening Stremio as its own app
     // would leave it in front). Coming back closes Stremio's screen; its server keeps running, and
     // shell.js picks it up as soon as it answers.
+    private long lastServerStart = -60000;
+
     private void startStremioServer() {
+        // One at a time: a second start while Stremio's screen is still opening would stack it twice.
+        if (SystemClock.uptimeMillis() - lastServerStart < 10000) return;
+        lastServerStart = SystemClock.uptimeMillis();
         Intent launch = getPackageManager().getLeanbackLaunchIntentForPackage(ShellBridge.STREMIO_TV_APP);
         if (launch == null) launch = getPackageManager().getLaunchIntentForPackage(ShellBridge.STREMIO_TV_APP);
         if (launch == null) return;

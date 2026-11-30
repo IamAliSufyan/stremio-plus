@@ -2,6 +2,7 @@
 // - Board: hide and reorder the home rows ("Edit home rows" at the end of the Board).
 // - Title page: a "More like this" row under the title's details.
 // - Player (Stremio's Mac app, which plays with mpv): audio delay and night mode.
+// - Sign-in screen: "Sign in with your phone" (a code or QR code from Stremio's link service).
 // Also the shared look for our dialogs, buttons, checkboxes and switches, copied
 // from Stremio's own components (ModalDialog, Checkbox, Toggle) and its theme variables.
 (function () {
@@ -537,6 +538,118 @@
       '" data-audio="voice" aria-label="Dialogue boost"' + (stereo ? ' disabled' : '') + '></button></div>';
   }
 
+  // ---- Sign in with your phone ---------------------------------------------------------
+  // For a screen where typing a password is a chore (a TV), or where there's no plain Stremio
+  // to bring the sign-in over from. Stremio's link service (the one its own TV apps use) gives
+  // a code and a QR code; the user signs in to Stremio on their phone with it (or creates an
+  // account there), and this page signs in with the key Stremio hands back. The key goes
+  // straight to Stremio's core and nowhere else.
+
+  var LINK_API = 'https://link.stremio.com/api/v2/';
+  var PHONE_ICON = svg('<rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/>');
+
+  function addCodeSignIn() {
+    if (!/^#\/intro/.test(location.hash)) return;
+    var options = document.querySelector('[class*="options-container"]');
+    var sample = options && options.querySelector('[class*="signup-form-button"]');
+    if (!sample || options.querySelector('.imdbmod-code-signin')) return;
+    // Stremio's own buttons on this screen: the outlined "Sign up with email" look, with an
+    // icon like the Facebook and Apple buttons have.
+    var icon = options.querySelector('[class*="facebook-button"] svg');
+    var label = sample.querySelector('[class*="label"]');
+    var button = document.createElement('div');
+    button.className = sample.className + ' imdbmod-code-signin';
+    button.tabIndex = 0;
+    button.setAttribute('role', 'button');
+    button.innerHTML = PHONE_ICON.replace('<svg ', '<svg class="' + esc(icon ? icon.getAttribute('class') : '') + '" ') +
+      '<div class="' + esc(label ? label.className : '') + '">Sign in with your phone</div>';
+    // First in the column: no space above, and Stremio's gap below (the one under its Facebook button).
+    var facebook = icon && icon.parentElement;
+    button.style.marginTop = '0';
+    button.style.marginBottom = facebook ? getComputedStyle(facebook).marginBottom : '';
+    button.addEventListener('click', openCodeSignIn);
+    button.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openCodeSignIn(); } });
+    options.insertBefore(button, options.firstChild);
+    // With a TV remote, Stremio's own start in the Email box means the on-screen keyboard
+    // first; start on the phone option instead (Email is still one press away).
+    if (window.imdbmodHost && window.imdbmodHost.remote) {
+      var active = document.activeElement;
+      if (!active || active === document.body || (active.tagName === 'INPUT' && !active.value)) button.focus({ preventScroll: true });
+    }
+  }
+
+  function isSignedIn() {
+    try { var p = JSON.parse(localStorage.getItem('profile')); if (typeof p === 'string') p = JSON.parse(p); return !!(p && p.auth && p.auth.key); } catch (e) { return false; }
+  }
+
+  function openCodeSignIn() {
+    var timer = null, started = 0, closed = false;
+    var CANCEL = '<button type="button" class="imdbmod-action imdbmod-action-secondary" data-close>Cancel</button>';
+    var box = window.imdbmodDialog('imdbmod-code-dialog', '', function (e) {
+      if (e.target.closest('[data-new-code]')) newCode();
+    });
+    box.onclose = function () { closed = true; clearTimeout(timer); };
+    function show(body, buttons) {
+      box.setContent('<div class="imdbmod-modal-title">Sign in with your phone</div><div class="imdbmod-modal-body">' + body + '</div>' +
+        '<div class="imdbmod-modal-buttons">' + buttons + '</div>');
+      // Redrawn: keep a TV remote's focus inside the dialog.
+      if (!box.contains(document.activeElement)) {
+        var main = box.querySelector('[data-new-code]') || box.querySelector('.imdbmod-modal-box');
+        if (main) main.focus({ preventScroll: true });
+      }
+    }
+    function tryAgain(message, label) {
+      show('<p class="imdbmod-muted">' + message + '</p>', CANCEL + '<button type="button" class="imdbmod-action" data-new-code>' + label + '</button>');
+    }
+    function newCode() {
+      clearTimeout(timer);
+      show('<p class="imdbmod-muted">Getting a code…</p>', CANCEL);
+      fetch(LINK_API + 'create?type=Create').then(function (r) { return r.json(); }).then(function (res) {
+        var c = res && res.result;
+        if (!c || !c.code || !c.link) throw new Error('no code');
+        if (closed) return;
+        var link = c.link.replace(/^https?:\/\//, '');
+        show('<div class="imdbmod-code-box"><img class="imdbmod-code-qr" alt="QR code for ' + esc(link) + '" src="' + esc(c.qrcode) + '">' +
+          '<ol class="imdbmod-code-steps"><li>Scan the QR code with your phone\'s camera, or open this link on any device:' +
+          '<div class="imdbmod-code-link">' + esc(link.slice(0, link.length - c.code.length)) + '<b>' + esc(c.code) + '</b></div></li>' +
+          '<li>Sign in to Stremio there, or create an account.</li><li>This screen signs in by itself.</li></ol></div>' +
+          '<p class="imdbmod-muted imdbmod-code-wait">Waiting for you to sign in…</p>', CANCEL);
+        started = Date.now();
+        poll(c.code);
+      }).catch(function () {
+        if (!closed) tryAgain('Couldn\'t get a sign-in code from Stremio. Check the internet connection and try again.', 'Try again');
+      });
+    }
+    function poll(code) {
+      timer = setTimeout(function () {
+        if (closed) return;
+        if (Date.now() - started > 10 * 60 * 1000) return tryAgain('This code has expired.', 'Get a new code');
+        fetch(LINK_API + 'read?type=Read&code=' + encodeURIComponent(code)).then(function (r) { return r.json(); }).then(function (res) {
+          if (closed) return;
+          var key = res && res.result && res.result.authKey;
+          if (!key) return poll(code);   // not signed in on the phone yet
+          signIn(key);
+        }).catch(function () { if (!closed) poll(code); });
+      }, 3000);
+    }
+    function signIn(key) {
+      show('<p class="imdbmod-muted">Signing in…</p>', '');
+      window.core.dispatch({ action: 'Ctx', args: { action: 'Authenticate', args: { type: 'LoginWithToken', token: key } } });
+      var until = Date.now() + 15000;
+      (function wait() {
+        if (closed) return;
+        if (isSignedIn()) {
+          box.close();
+          location.hash = '#/';
+          if (window.imdbmodToast) window.imdbmodToast('Signed in to Stremio.');
+        } else if (Date.now() > until) {
+          tryAgain('Stremio didn\'t finish signing in. Try again with a new code.', 'Get a new code');
+        } else setTimeout(wait, 500);
+      })();
+    }
+    newCode();
+  }
+
   // ---- Styles -----------------------------------------------------------------------
   // Values from Stremio's ModalDialog, Checkbox, Toggle, MetaRow, MetaItem and
   // MetaPreview Links components, with its theme variables.
@@ -560,6 +673,13 @@
     '.imdbmod-modal-body { flex: 1; min-height: 0; overflow-y: auto; font-size: 1rem; line-height: 1.5; }',
     '.imdbmod-modal-body > p { margin: 0 0 1rem; }',
     '.imdbmod-muted { color: ' + MUTED + '; }',
+    // Sign in with your phone. The QR code sits on white so phone cameras can read it.
+    '.imdbmod-code-dialog .imdbmod-modal-box { width: 44rem; }',
+    '.imdbmod-code-box { display: flex; align-items: center; gap: 2rem; }',
+    '.imdbmod-code-qr { flex: none; width: 12rem; height: 12rem; padding: .75rem; border-radius: var(--border-radius); background-color: #fff; }',
+    '.imdbmod-code-steps { margin: 0; padding-left: 1.2rem; } .imdbmod-code-steps li { margin-bottom: .75rem; }',
+    '.imdbmod-code-link { margin-top: .25rem; font-size: 1.3rem; } .imdbmod-code-link b { font-size: 1.8rem; letter-spacing: .2rem; }',
+    '.imdbmod-code-wait { margin: 1.5rem 0 0; }',
     '.imdbmod-modal-buttons { flex: none; display: flex; flex-wrap: wrap; gap: 1rem; margin: 2rem 0; }',
     // Buttons (ModalDialog .action-button): green main action, overlay for the other one.
     '.imdbmod-action { flex: 1; display: flex; align-items: center; justify-content: center; height: 3.5rem; padding: 1.2rem; border: 0; border-radius: 3.5rem;',
@@ -1419,6 +1539,7 @@
       addSimilarRow();
       addLocalFiles();
       addSettings();
+      addCodeSignIn();
       checkSyncAccount();
       if (isPlayer() && on('audio')) addAudioButton();
       else {

@@ -16,7 +16,7 @@ Which Stremio Plus features work on which platform. Update this table whenever a
 | Status | ✅ Released (1.8.0) | 🟡 Prototype | ❌ Not started | ❌ Not started | ❌ Not started |
 | Stremio's own UI with the mod added | ✅ | ✅ | ❌ | ❌ | ❌ |
 | Plays videos in Stremio's player | ✅ | ✅ mpv, hardware decoding | ❌ | ❌ | ❌ |
-| Torrents (streaming server) | ✅ Stremio's server, run by the helper | ✅ Stremio TV app's server; "Open Stremio" starts it | ❌ | ❌ | ❌ |
+| Torrents (streaming server) | ✅ Stremio's server, run by the helper | ✅ Stremio TV app's server; the app starts it by itself when it opens | ❌ | ❌ | ❌ |
 | Its own app icon | ✅ | ✅ Icon and home-screen banner | ❌ | ❌ | ❌ |
 | Remote control | ➖ | ✅ Arrows move between posters, OK opens, Back goes back; OK and play/pause in the player. Every Stremio Plus button, menu and dialog works with the remote | ➖ | ➖ | ➖ |
 
@@ -48,7 +48,8 @@ Which Stremio Plus features work on which platform. Update this table whenever a
 | **Settings** | | | | | |
 | Stremio Plus pages in Settings (Features, About) | ✅ | ✅ Shows only what the TV supports | ❌ | ❌ | ❌ |
 | Settings synced through the Stremio account | ✅ | 🟡 Same code; not tried signed in on the TV | ❌ | ❌ | ❌ |
-| Sign-in carried over from plain Stremio | ✅ | ➖ Stremio's TV app keeps its sign-in private; sign in once | ❌ | ❌ | ❌ |
+| Sign-in carried over from plain Stremio | ✅ | ➖ Stremio's TV app keeps its sign-in private; sign in with your phone instead | ❌ | ❌ | ❌ |
+| Sign in with your phone (QR code or link from Stremio's link service) | 🟡 In the app, not checked on the Mac | 🟡 Code and QR code show; approving on a phone not tried yet | ❌ | ❌ | ❌ |
 | **System** | | | | | |
 | Menu bar icon (playing, downloads) | ✅ | ➖ | ➖ | ❌ Tray icon | ➖ |
 | Opens from Stremio's normal icon (catches plain Stremio) | ✅ | ➖ Own app on the home screen | ❌ | ❌ | ❌ |
