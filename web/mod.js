@@ -107,9 +107,10 @@
     '.imdbmod-sort { display: flex; align-items: center; gap: 0.5rem; height: 3rem; padding: 0 1.25rem;',
     '  border-radius: 3rem; cursor: pointer; user-select: none; white-space: nowrap; font-weight: 500;',
     '  flex: none; margin-left: 1.5rem;',   // same spacing as Stremio's own dropdowns; never squeezed
-    // Narrow windows: icons only (the label is in the tooltip), so nothing gets cut off.
-    '@media (max-width: 1200px) { [class*="selectable-inputs-"] > .imdbmod-sort { padding: 0 1rem; } [class*="selectable-inputs-"] > .imdbmod-sort .imdbmod-label { display: none; } }',
     '  color: rgba(255,255,255,.9); background: rgba(255,255,255,.05); border: 2px solid transparent; }',
+    // Narrow windows, or a filter row too wide for its column (.imdbmod-compact): icons only (the label is in the tooltip), so nothing gets cut off.
+    '@media (max-width: 1200px) { [class*="selectable-inputs-"] > .imdbmod-sort { padding: 0 1rem; } [class*="selectable-inputs-"] > .imdbmod-sort .imdbmod-label { display: none; } }',
+    '.imdbmod-compact > .imdbmod-sort { padding: 0 1rem; } .imdbmod-compact > .imdbmod-sort .imdbmod-label { display: none; }',
     '.imdbmod-sort:hover, .imdbmod-sort:focus { background: rgba(255,255,255,.12); outline: none; }',
     '.imdbmod-sort.on { background: #f5c518; color: #000; }',
     '.imdbmod-watched svg { width: 1.2rem; height: 1.2rem; flex: none; }',
@@ -129,7 +130,7 @@
     '.imdbmod-menu-button svg { flex: none; width: 1rem; height: 1rem; opacity: .6; transition: transform .1s; }',
     '.imdbmod-menu.imdbmod-open .imdbmod-menu-button svg { transform: rotate(180deg); }',
     '.imdbmod-menu-list { display: none; position: absolute; top: 100%; left: 0; z-index: 10; width: 100%; min-width: 11rem; max-height: 21rem; overflow: auto;',
-    '  background: var(--modal-background-color); box-shadow: var(--outer-glow); border-radius: var(--border-radius); }',
+    '  background: var(--modal-background-color); box-shadow: var(--outer-glow); border-radius: var(--border-radius);  --spatial-navigation-contain: contain; }',
     '.imdbmod-menu.imdbmod-open .imdbmod-menu-list { display: block; }',
     '.imdbmod-menu-option { display: flex; align-items: center; height: 3rem; padding: 1rem; color: var(--foreground-color-primary, var(--primary-foreground-color)); cursor: pointer; outline: none; white-space: nowrap; }',
     '.imdbmod-menu-option span { flex: 1; }',
@@ -322,6 +323,11 @@
     if (oldWatched && !on('hideWatched')) oldWatched.remove();
     if (!oldSort && on('discoverSort')) addSortButton(bar);
     if (!oldWatched && on('hideWatched')) addWatchedButton(bar);
+    // Not enough room for the row (a narrow window, or a TV with Stremio's details panel open):
+    // our buttons show only their icons, so nothing is pushed out of sight.
+    var box = bar.parentElement;
+    bar.classList.remove('imdbmod-compact');
+    if (box && box.scrollWidth > box.clientWidth + 1) bar.classList.add('imdbmod-compact');
   }
   function addSortButton(bar) {
     var button = document.createElement('div');

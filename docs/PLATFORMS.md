@@ -18,7 +18,7 @@ Which Stremio Plus features work on which platform. Update this table whenever a
 | Plays videos in Stremio's player | ✅ | ✅ mpv, hardware decoding | ❌ | ❌ | ❌ |
 | Torrents (streaming server) | ✅ Stremio's server, run by the helper | ✅ Stremio TV app's server; "Open Stremio" starts it | ❌ | ❌ | ❌ |
 | Its own app icon | ✅ | ✅ Icon and home-screen banner | ❌ | ❌ | ❌ |
-| Remote control | ➖ | ✅ Arrows move between posters, OK opens, Back goes back; OK and play/pause in the player | ➖ | ➖ | ➖ |
+| Remote control | ➖ | ✅ Arrows move between posters, OK opens, Back goes back; OK and play/pause in the player. Every Stremio Plus button, menu and dialog works with the remote | ➖ | ➖ | ➖ |
 
 ## Features
 
@@ -26,21 +26,21 @@ Which Stremio Plus features work on which platform. Update this table whenever a
 |---|---|---|---|---|---|
 | **Ratings** | | | | | |
 | IMDb rating on posters (Board, Discover, Library, Search) | ✅ | ✅ | ❌ | ❌ | ❌ |
-| Sort by IMDb in Discover | ✅ | 🟡 | ❌ | ❌ | ❌ |
+| Sort by IMDb in Discover | ✅ | ✅ Icon only when the filter row is narrow | ❌ | ❌ | ❌ |
 | **Discover and Library** | | | | | |
-| Hide watched in Discover | ✅ | 🟡 | ❌ | ❌ | ❌ |
-| Library filters (genre, decade, IMDb) and Sort by IMDb | ✅ | 🟡 | ❌ | ❌ | ❌ |
+| Hide watched in Discover | ✅ | ✅ | ❌ | ❌ | ❌ |
+| Library filters (genre, decade, IMDb) and Sort by IMDb | ✅ | 🟡 Stremio's Library needs sign-in; not tried signed in on the TV | ❌ | ❌ | ❌ |
 | Local files in the Library (play, show in folder, move to Trash) | ✅ | ❌ Needs a helper on the TV | ❌ | ❌ | ❌ |
 | **Board and title pages** | | | | | |
-| Edit home rows | ✅ | 🟡 | ❌ | ❌ | ❌ |
-| More like this | ✅ | 🟡 | ❌ | ❌ | ❌ |
+| Edit home rows | ✅ | ✅ | ❌ | ❌ | ❌ |
+| More like this | ✅ | ✅ | ❌ | ❌ | ❌ |
 | **Sources** | | | | | |
-| Sort by, filters, search and icons on the sources list | ✅ | 🟡 | ❌ | ❌ | ❌ |
+| Sort by, filters, search and icons on the sources list | ✅ | ✅ Search types with the TV's keyboard | ❌ | ❌ | ❌ |
 | Download button on each source | ✅ | ❌ Needs downloads | ❌ | ❌ | ❌ |
 | Download a whole season | ✅ | ❌ Needs downloads | ❌ | ❌ | ❌ |
 | **Player** | | | | | |
 | Download button in the player | ✅ | ❌ Needs downloads | ❌ | ❌ | ❌ |
-| Audio delay, night mode and dialogue boost | ✅ | 🟡 Button shows in the player, not tried | ❌ | ❌ | ❌ |
+| Audio delay, night mode and dialogue boost | ✅ | ✅ Delay and night mode; dialogue boost needs a 5.1 video, not tried | ❌ | ❌ | ❌ |
 | **Downloads** | | | | | |
 | Downloads panel (progress, pause, resume, play, show in folder) | ✅ | ❌ | ❌ | ❌ | ❌ |
 | Downloads keep going after Stremio is closed | ✅ | ❌ | ❌ | ❌ | ❌ |
@@ -55,7 +55,7 @@ Which Stremio Plus features work on which platform. Update this table whenever a
 
 ## Notes per platform
 
-- **Android TV:** the page features come from the shared `web/` scripts, so everything marked 🟡 is already in the app and only needs checking on the TV. What's missing (downloads, local files) needs a helper that runs on the TV, like `helper/` does on the Mac. See [platforms/android-tv/README.md](../platforms/android-tv/README.md).
+- **Android TV:** the page features come from the shared `web/` scripts, so they are all in the app; what's still 🟡 needs a signed-in Stremio account to check. What's missing (downloads, local files) needs a helper that runs on the TV, like `helper/` does on the Mac. See [platforms/android-tv/README.md](../platforms/android-tv/README.md).
 - **Windows:** Stremio 5 for Windows can be pointed at another web UI (`--webui-url`), the same way the Mac app works, so most of the Mac design should carry over.
 - **iPhone:** would need a sideloaded app that shows Stremio's web UI (an open-source WebView client is the most likely base).
 - **Android phone:** the Android TV app is the starting point; it needs touch instead of a remote.

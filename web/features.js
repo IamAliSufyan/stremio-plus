@@ -157,6 +157,7 @@
       } else if (e.target.closest('[data-reset]')) {
         rowPrefs = { order: [], hidden: [] };
         titles = rowsInOrder();
+        focus = '[data-reset]';
       } else {
         return;
       }
@@ -469,6 +470,8 @@
     if (size > 0) button.style.setProperty('--imdbmod-icon', size.toFixed(2) + 'px');
     button.addEventListener('click', function (e) { e.stopPropagation(); popover ? closeAudio() : openAudio(); });
     button.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); button.click(); } });
+    button.addEventListener('keydown', ownPlayerKeys);
+    button.addEventListener('keyup', ownPlayerKeys);
     var before = bar.querySelector('.imdbmod-dl-player') || bar.querySelector('[class*="control-bar-buttons-menu-button"]');
     bar.insertBefore(button, before || null);
   }
@@ -489,6 +492,8 @@
       if (what === 'night') setNight(!audio.night);
       if (what === 'voice' && !b.disabled) setVoice(!audio.voice);
     });
+    popover.addEventListener('keydown', ownPlayerKeys);
+    popover.addEventListener('keyup', ownPlayerKeys);
     document.body.appendChild(popover);
     document.addEventListener('mousedown', outsideAudio, true);
     renderAudio();
@@ -498,12 +503,18 @@
     popover = null;
     document.removeEventListener('mousedown', outsideAudio, true);
   }
+  // Space and Enter on our controls press them; they mustn't also reach Stremio's player,
+  // which pauses on Space (a TV remote's OK arrives as Space in the player).
+  function ownPlayerKeys(e) { if (e.key === ' ' || e.key === 'Enter') e.stopPropagation(); }
   function outsideAudio(e) { if (popover && !popover.contains(e.target) && !e.target.closest('.imdbmod-audio-btn')) closeAudio(); }
 
   function renderAudio() {
     if (!popover) return;
     var ms = Math.round(audio.delay * 1000);
     var label = ms === 0 ? 'In sync' : (ms > 0 ? 'Sound ' + ms + ' ms later' : 'Sound ' + -ms + ' ms earlier');
+    // Redrawing drops focus: put it back on the same control (for a TV remote or a keyboard).
+    var was = popover.contains(document.activeElement) && document.activeElement.getAttribute('data-audio');
+    if (was === 'reset') was = 'plus';   // "Reset to 0" goes away once the delay is 0
     popover.innerHTML = '<div class="imdbmod-audio-heading">Audio</div>' +
       '<div class="imdbmod-audio-row"><div class="imdbmod-audio-text"><div class="imdbmod-audio-title">Audio delay</div><div class="imdbmod-muted">' + esc(label) + '</div></div>' +
       '<div class="imdbmod-audio-steps"><button type="button" class="imdbmod-round" data-audio="minus" aria-label="Sound 50 ms earlier">' + svg('<path d="M5 12h14"/>') + '</button>' +
@@ -513,6 +524,8 @@
       '<button type="button" class="imdbmod-toggle' + (audio.night ? ' imdbmod-checked' : '') + '" role="switch" aria-checked="' + audio.night + '" data-audio="night" aria-label="Night mode"></button></div>' +
       voiceRow() +
       (unconfirmed ? '<p class="imdbmod-audio-warn">Stremio\'s player didn\'t confirm this change, so it may not work in this version of Stremio.</p>' : '');
+    var again = was && popover.querySelector('[data-audio="' + was + '"]');
+    if (again && !again.disabled) again.focus({ preventScroll: true });
   }
 
   function voiceRow() {
@@ -534,7 +547,9 @@
     // Dialog (ModalDialog)
     '.imdbmod-modal { position: fixed; inset: 0; z-index: 99999; display: flex; align-items: center; justify-content: center; background-color: var(--modal-backdrop-color, rgba(0,0,0,.4)); }',
     '.imdbmod-modal-box { position: relative; display: flex; flex-direction: column; width: 32rem; max-width: 80%; max-height: 80%; padding: 0 2rem;',
-    '  border-radius: var(--border-radius); background-color: var(--modal-background-color); box-shadow: var(--outer-glow); color: var(--foreground-color-primary, var(--primary-foreground-color)); }',
+    '  border-radius: var(--border-radius); background-color: var(--modal-background-color); box-shadow: var(--outer-glow); color: var(--foreground-color-primary, var(--primary-foreground-color)); ',
+    // TV remote: Stremio's arrow-key navigation moves into the dialog and stays there (as in Stremio's dropdowns).
+    '  --spatial-navigation-contain: contain; }',
     '.imdbmod-modal-close { position: absolute; top: .5rem; right: .5rem; z-index: 2; width: 3rem; height: 3rem; padding: .5rem; border: 0; border-radius: var(--border-radius);',
     '  background: none; color: var(--foreground-color-primary, var(--primary-foreground-color)); cursor: pointer; }',
     '.imdbmod-modal-close svg { display: block; width: 100%; height: 100%; opacity: .4; }',

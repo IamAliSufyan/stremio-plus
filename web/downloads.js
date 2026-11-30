@@ -436,6 +436,9 @@
       closeFilterLists(bar);
       bar.classList.toggle('imdbmod-open', open);
       toggle.setAttribute('aria-expanded', String(open));
+      // Like the Sort by menu: start on the first chip, so a TV remote's arrows move between the chips.
+      var first = open && bar.querySelector('.imdbmod-srcfilter-list [data-filter], .imdbmod-srcfilter-list button');
+      if (first) first.focus({ preventScroll: true });
       return;
     }
     var chip = e.target.closest('[data-filter]');
@@ -498,7 +501,7 @@
       menu.className = 'imdbmod-srcsort';
       menu.addEventListener('click', onSortClick);
       menu.addEventListener('keydown', function (e) {
-        if (e.key === 'Escape') { menu.classList.remove('imdbmod-open'); return renderSortMenu(menu); }
+        if (e.key === 'Escape') { menu.classList.remove('imdbmod-open'); renderSortMenu(menu); return focusSortButton(menu); }
         if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('[data-sort], .imdbmod-srcsort-button')) { e.preventDefault(); onSortClick(e); }
       });
       line.parentNode.insertBefore(menu, panel.querySelector('.imdbmod-srcfilter'));
@@ -548,7 +551,15 @@
     if (menu.classList.contains('imdbmod-open')) {
       var el = menu.querySelector(focusId ? '[data-sort="' + focusId + '"]' : '[data-sort]');
       if (el) el.focus({ preventScroll: true });
+    } else {
+      focusSortButton(menu);
     }
+  }
+
+  // The button is redrawn on close: keep focus on it, or a TV remote's next arrow starts from the page.
+  function focusSortButton(menu) {
+    var button = menu.querySelector('.imdbmod-srcsort-button');
+    if (button) button.focus({ preventScroll: true });
   }
 
   document.addEventListener('mousedown', function (e) {
