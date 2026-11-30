@@ -1117,16 +1117,41 @@
   // ---- Toast -------------------------------------------------------------------
 
   window.imdbmodToast = toast;   // shared with features.js
-  function toast(message) {
+  // action (optional): { label, run }. A message with a button stays until it's used or closed
+  // with "Not now", and the button takes the focus so a TV remote can reach it.
+  function toast(message, action) {
     var old = document.querySelector('.imdbmod-toast');
     if (old) old.remove();
     var el = document.createElement('div');
-    el.className = 'imdbmod-toast';
-    el.setAttribute('role', 'status');
-    el.textContent = message;
+    el.className = 'imdbmod-toast' + (action ? ' imdbmod-toast-has-action' : '');
+    el.setAttribute('role', action ? 'alert' : 'status');
+    var text = document.createElement('span');
+    text.textContent = message;
+    el.appendChild(text);
+    function hide() {
+      el.classList.add('imdbmod-toast-out');
+      setTimeout(function () { el.remove(); }, 400);
+    }
+    if (!action) {
+      document.body.appendChild(el);
+      setTimeout(hide, 3500);
+      return;
+    }
+    var buttons = document.createElement('div');
+    buttons.className = 'imdbmod-toast-buttons';
+    buttons.innerHTML = '<button type="button" class="imdbmod-action imdbmod-action-secondary" data-toast="close">Not now</button>' +
+      '<button type="button" class="imdbmod-action" data-toast="run"></button>';
+    var run = buttons.querySelector('[data-toast="run"]');
+    run.textContent = action.label;
+    buttons.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-toast]');
+      if (!b) return;
+      hide();
+      if (b.getAttribute('data-toast') === 'run') action.run();
+    });
+    el.appendChild(buttons);
     document.body.appendChild(el);
-    setTimeout(function () { el.classList.add('imdbmod-toast-out'); }, 3500);
-    setTimeout(function () { el.remove(); }, 4000);
+    run.focus();
   }
 
   // ---- Styles (Stremio's own theme variables, so it matches the app) ----------
@@ -1307,7 +1332,13 @@
     '.imdbmod-toast { position: fixed; left: 50%; bottom: 2rem; z-index: 100000; transform: translateX(-50%); max-width: 90vw;',
     '  padding: .8rem 1.25rem; border-radius: var(--border-radius); background: var(--modal-background-color);',
     '  color: var(--foreground-color-primary, var(--primary-foreground-color)); box-shadow: 0 .75rem 2rem rgba(0,0,0,.5); font-size: .95rem; transition: opacity .4s; animation: imdbmod-in .16s ease-out; }',
-    '.imdbmod-toast-out { opacity: 0; }'
+    '.imdbmod-toast-out { opacity: 0; }',
+    // Higher than plain messages: Stremio shows its own banners (with buttons) along the bottom.
+    '.imdbmod-toast-has-action { bottom: 7rem; display: flex; align-items: center; gap: 1.5rem; }',
+    '.imdbmod-toast-buttons { display: flex; gap: 1rem; flex: none; }',
+    '.imdbmod-toast .imdbmod-action { flex: none; white-space: nowrap; }',
+    // Focus moved by the page (not a key press) gets no :focus-visible ring, so show it on :focus too.
+    '.imdbmod-toast .imdbmod-action:focus { outline: none; box-shadow: inset 0 0 0 var(--focus-outline-size, 2px) var(--foreground-color-primary, var(--primary-foreground-color)); }'
   ].join('\n');
   document.documentElement.appendChild(style);
 

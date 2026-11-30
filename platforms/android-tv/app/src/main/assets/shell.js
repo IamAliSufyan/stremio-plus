@@ -20,6 +20,48 @@
     });
   };
 
+  // The TV's own streaming server: Stremio's TV app runs it at 127.0.0.1:11470, which is Stremio's
+  // default server. It starts when the Stremio app is opened, which can be after this page loaded,
+  // and then Stremio's page keeps it marked offline. While it is the selected server and offline,
+  // check now and then: once it answers, ask Stremio to recheck it (what Settings → Streaming →
+  // Reload does); while it doesn't, say why once. A server chosen elsewhere is left alone.
+  var LOCAL_SERVER = 'http://127.0.0.1:11470/';
+  var toldNoServer = false;
+  var lastReload = 0;
+  var quietUntil = 0;                                 // while Stremio's server is starting
+  function checkStreamingServer() {
+    var core = window.core;
+    if (!core || typeof core.getState !== 'function') return;
+    Promise.resolve(core.getState('streaming_server')).then(function (state) {
+      if (!state || !state.selected || state.selected.transportUrl !== LOCAL_SERVER) return;
+      var type = state.settings && state.settings.type;
+      if (type === 'Ready') { toldNoServer = false; return; }
+      if (type !== 'Err') return;                     // still loading
+      return fetch(LOCAL_SERVER + 'settings', { cache: 'no-store' }).then(function (r) { return r.ok; }, function () { return false; })
+        .then(function (up) {
+          if (up) {
+            if (Date.now() - lastReload < 30000) return;
+            lastReload = Date.now();
+            core.dispatch({ action: 'StreamingServer', args: { action: 'Reload' } });
+          } else if (!toldNoServer && Date.now() > quietUntil && window.imdbmodToast) {
+            toldNoServer = true;
+            if (window.StremioPlusShell.hasStremioApp()) {
+              // Opening Stremio's app starts its server; back here, this check picks it up.
+              window.imdbmodToast("Stremio's streaming server isn't running on this TV. Open the Stremio app once to start it, or choose another server in Settings → Streaming.",
+                { label: 'Open Stremio', run: function () {
+                  toldNoServer = false;                 // say it again if it still hasn't started in 20 s
+                  quietUntil = Date.now() + 20000;
+                  window.StremioPlusShell.openStremioApp();
+                } });
+            } else {
+              window.imdbmodToast('No streaming server on this TV. Install Stremio\'s TV app, or choose a server on your network in Settings → Streaming.');
+            }
+          }
+        });
+    }).catch(function () { /* Stremio not ready yet */ });
+  }
+  setInterval(checkStreamingServer, 5000);
+
   // Tells the shared page scripts (web/) what this platform can't do yet, so they hide it.
   window.imdbmodHost = {
     platform: 'android-tv',

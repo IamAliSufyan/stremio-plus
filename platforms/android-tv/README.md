@@ -10,7 +10,7 @@ How it works:
 - `MainActivity.java` sets up the WebView (1280x720 CSS px, so Stremio uses its desktop layout), the video surface, Back, and the remote's OK and play/pause buttons in the player.
 
 What works: Board, Discover, Library and title pages with IMDb ratings and the other page features, Settings → Stremio Plus, settings sync through the Stremio account, and playback with hardware decoding.
-Streaming server: Stremio's page uses the server at `http://127.0.0.1:11470` by default, and on a TV that is the one Stremio's own TV app runs in the background, so torrents work with no setup. The mod doesn't ship Stremio's server. That server starts when the Stremio app is opened, so if it isn't running (after the TV restarts, say) the app says so. A server elsewhere on the network can still be chosen in Stremio's Settings → Streaming.
+Streaming server: Stremio's page uses the server at `http://127.0.0.1:11470` by default, and on a TV that is the one Stremio's own TV app runs in the background, so torrents work with no setup. The mod doesn't ship Stremio's server. That server starts only when Stremio's own screen opens, so if it isn't running (after the TV restarts, say) the app offers an **Open Stremio** button: it opens Stremio's screen inside this app's task for a couple of seconds and comes back by itself (Android 10+ only lets an app return to the front that way). Once the server answers, the app asks Stremio's page to recheck it, so no reload is needed. A server elsewhere on the network can still be chosen in Stremio's Settings → Streaming.
 
 Not yet: downloads and local files (no helper on the TV).
 

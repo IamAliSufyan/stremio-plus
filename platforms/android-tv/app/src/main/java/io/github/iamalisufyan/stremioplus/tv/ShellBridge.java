@@ -1,5 +1,6 @@
 package io.github.iamalisufyan.stremioplus.tv;
 
+import android.content.pm.PackageManager;
 import android.util.Log;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
@@ -25,6 +26,7 @@ import dev.jdtech.mpv.MPVLib;
  */
 final class ShellBridge implements MPVLib.EventObserver {
     private static final String TAG = "StremioPlusShell";
+    static final String STREMIO_TV_APP = "com.stremio.one";
     private static final int INIT = 3;
     private static final int INVOKE = 6;
     private static final int SIGNAL = 1;
@@ -41,11 +43,13 @@ final class ShellBridge implements MPVLib.EventObserver {
             "vo", "osc", "input-default-bindings", "input-vo-keyboard"));
 
     private final WebView web;
+    private final Runnable startStremioServer;
     private final Set<String> observed = new HashSet<>();
     private volatile boolean closed;
 
-    ShellBridge(WebView web) {
+    ShellBridge(WebView web, Runnable startStremioServer) {
         this.web = web;
+        this.startStremioServer = startStremioServer;
         MPVLib.addObserver(this);
     }
 
@@ -55,6 +59,23 @@ final class ShellBridge implements MPVLib.EventObserver {
     }
 
     // ---- page → shell ---------------------------------------------------------
+
+    /** Starts Stremio's streaming server by opening Stremio's TV app for a moment (see MainActivity). */
+    @JavascriptInterface
+    public void openStremioApp() {
+        web.post(startStremioServer);
+    }
+
+    /** Whether Stremio's TV app, which runs the streaming server at 127.0.0.1:11470, is installed. */
+    @JavascriptInterface
+    public boolean hasStremioApp() {
+        try {
+            web.getContext().getPackageManager().getPackageInfo(STREMIO_TV_APP, 0);
+            return true;
+        } catch (PackageManager.NameNotFoundException e) {
+            return false;
+        }
+    }
 
     @JavascriptInterface
     public void postMessage(String message) {

@@ -2,10 +2,11 @@ package io.github.iamalisufyan.stremioplus.tv;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.Intent;
 import android.content.pm.ApplicationInfo;
-import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
@@ -67,16 +68,12 @@ public class MainActivity extends Activity {
         web.setInitialScale(Math.round(getResources().getDisplayMetrics().widthPixels * 100f / 1280));
 
         PagePatcher patcher = new PagePatcher(this, s.getUserAgentString());
-        bridge = new ShellBridge(web);
+        bridge = new ShellBridge(web, this::startStremioServer);
         web.addJavascriptInterface(bridge, "StremioPlusShell");
         web.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 return patcher.intercept(request);
-            }
-            @Override
-            public void onPageFinished(WebView view, String url) {
-                if (!serverChecked) { serverChecked = true; checkStreamingServer(); }
             }
         });
         // Stremio's service worker would serve the page from its cache, without our scripts.
@@ -94,33 +91,33 @@ public class MainActivity extends Activity {
         web.requestFocus();
     }
 
-    // ---- Streaming server ----------------------------------------------------------
-    // Stremio's page uses the streaming server at http://127.0.0.1:11470 by default. On the TV that
-    // is the one Stremio's own TV app runs in the background (we don't ship Stremio's server).
-    // It starts when the Stremio app is opened, so after the TV restarts it may not be running yet:
-    // say so, instead of streams failing without a reason.
-    static final String STREMIO_TV_APP = "com.stremio.one";
-    private boolean serverChecked;
-
-    private void checkStreamingServer() {
+    // ---- Stremio's streaming server ----------------------------------------------------
+    // Stremio's TV app runs the streaming server the page uses (127.0.0.1:11470), but only its
+    // own main screen starts it, and other apps can't start the service. So open Stremio's screen
+    // on top of ours, in this app's own task, and come back after a few seconds: being in the same
+    // task is what lets this app return to the front on Android 10+ (opening Stremio as its own app
+    // would leave it in front). Coming back closes Stremio's screen; its server keeps running, and
+    // shell.js picks it up as soon as it answers.
+    private void startStremioServer() {
+        Intent launch = getPackageManager().getLeanbackLaunchIntentForPackage(ShellBridge.STREMIO_TV_APP);
+        if (launch == null) launch = getPackageManager().getLaunchIntentForPackage(ShellBridge.STREMIO_TV_APP);
+        if (launch == null) return;
+        startActivity(new Intent(Intent.ACTION_MAIN).setComponent(launch.getComponent())   // no NEW_TASK: stays in our task
+                .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION));
         new Thread(() -> {
-            if (localServerAnswers()) return;
-            boolean hasStremio;
-            try { getPackageManager().getPackageInfo(STREMIO_TV_APP, 0); hasStremio = true; }
-            catch (PackageManager.NameNotFoundException e) { hasStremio = false; }
-            String message = hasStremio
-                    ? "Stremio's streaming server isn't running on this TV. Open the Stremio app once to start it, or choose another server in Settings → Streaming."
-                    : "No streaming server on this TV. Install Stremio's TV app, or choose a server on your network in Settings → Streaming.";
-            String js = "window.imdbmodToast&&window.imdbmodToast(" + PagePatcher.quote(message) + ")";
-            web.post(() -> web.evaluateJavascript(js, null));
-        }, "server-check").start();
+            long until = SystemClock.uptimeMillis() + 4000;
+            SystemClock.sleep(1500);                       // Stremio's screen starts its server as it opens
+            while (SystemClock.uptimeMillis() < until && !localServerAnswers()) SystemClock.sleep(300);
+            // singleTask: brings this screen back and closes Stremio's, which is above it in the task.
+            runOnUiThread(() -> startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)));
+        }, "start-stremio-server").start();
     }
 
     private static boolean localServerAnswers() {
         try {
             HttpURLConnection c = (HttpURLConnection) new URL("http://127.0.0.1:11470/settings").openConnection();
-            c.setConnectTimeout(3000);
-            c.setReadTimeout(3000);
+            c.setConnectTimeout(1000);
+            c.setReadTimeout(1000);
             try { return c.getResponseCode() == 200; } finally { c.disconnect(); }
         } catch (IOException e) {
             return false;
