@@ -102,6 +102,7 @@ public class MainActivity extends Activity {
         setContentView(root);
         hideSystemBars();
 
+        Downloads.get(this);                     // downloads that were running carry on
         web.loadUrl(PagePatcher.HOME);
         web.requestFocus();
     }
@@ -204,8 +205,13 @@ public class MainActivity extends Activity {
     // The remote's Back button goes back in Stremio (its pages are history entries); on the first page it leaves the app.
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
-        if (keyCode == KeyEvent.KEYCODE_BACK && web.canGoBack()) {
-            web.goBack();
+        if (keyCode == KeyEvent.KEYCODE_BACK) {
+            // First let the page close an open panel or dialog (shell.js); otherwise go back a page.
+            web.evaluateJavascript("window.__plusBack ? window.__plusBack() : false", closed -> {
+                if ("true".equals(closed)) return;
+                if (web.canGoBack()) web.goBack();
+                else finish();
+            });
             return true;
         }
         return super.onKeyDown(keyCode, event);

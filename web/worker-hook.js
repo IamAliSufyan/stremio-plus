@@ -61,7 +61,8 @@
             if (d && d.player && d.externalPlayer && d.externalPlayer.download) links2[d.player] = d.externalPlayer.download;
           });
         });
-        var metaReady = (data.metaItems || []).map(function (m) { return m && m.content && m.content.type === 'Ready' ? m.content.content : null; })
+        // The title page's meta: "metaItem" in current Stremio, "metaItems" in older versions.
+        var metaReady = (data.metaItems || (data.metaItem ? [data.metaItem] : [])).map(function (m) { return m && m.content && m.content.type === 'Ready' ? m.content.content : null; })
           .filter(Boolean)[0];
         var name = (metaReady && metaReady.name) || '';
         var parts = String(data.selected.streamPath.id || '').split(':');

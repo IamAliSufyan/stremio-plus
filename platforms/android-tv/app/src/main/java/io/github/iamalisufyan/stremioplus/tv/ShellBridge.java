@@ -77,6 +77,16 @@ final class ShellBridge implements MPVLib.EventObserver {
         }
     }
 
+    /**
+     * The page's requests to the helper (/__imdb/downloads/..., /__imdb/settings, ...), which
+     * shell.js sends here instead of over the network: on the Mac the Node helper answers them.
+     * Returns {"status": ..., "body": ...}.
+     */
+    @JavascriptInterface
+    public String helper(String method, String path, String body) {
+        return Downloads.get(web.getContext()).handle(method, path, body);
+    }
+
     @JavascriptInterface
     public void postMessage(String message) {
         try {

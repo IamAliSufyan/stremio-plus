@@ -21,6 +21,7 @@
 
   var items = [];
   var downloadsDir = '';
+  var downloadsDirLabel = '';                       // how a platform names the folder ("USB drive › Movies"), if it does
   var folderChosen = true;                          // false until the user picks a download folder
   var folderNote = false;                           // "only new downloads go to the new folder" note showing
   var loadError = '';
@@ -45,7 +46,10 @@
     folder: svg('<path fill="currentColor" d="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/>'),
     trash: svg('<path fill="currentColor" d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/>'),
     retry: svg('<path fill="currentColor" d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/>'),
-    done: svg('<path fill="currentColor" d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/>')
+    done: svg('<path fill="currentColor" d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/>'),
+    back: svg('<path fill="currentColor" d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/>'),
+    drive: svg('<path fill="currentColor" d="M20 13H4c-.55 0-1 .45-1 1v6c0 .55.45 1 1 1h16c.55 0 1-.45 1-1v-6c0-.55-.45-1-1-1zM7 19c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zM20 3H4c-.55 0-1 .45-1 1v6c0 .55.45 1 1 1h16c.55 0 1-.45 1-1V4c0-.55-.45-1-1-1z"/>'),
+    add: svg('<path fill="currentColor" d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/>')
   };
 
   // ---- API (the helper relays these to the streaming server) ----------------
@@ -65,6 +69,7 @@
     return api('list', null, 'GET').then(function (body) {
       items = (body.items || []).filter(function (d) { return d && d.id; });
       downloadsDir = body.dir || '';
+      downloadsDirLabel = body.dirLabel || '';
       folderChosen = !!body.chosen;
       queue = body.queue || [];
       // Episodes the season queue started: the page didn't start them, so take their titles from the helper.
@@ -120,13 +125,17 @@
     return items.filter(function (d) { return d.status === 'running' || d.status === 'paused'; });
   }
 
-  // Opens the macOS folder picker. Resolves { cancelled } or { dir, unfinished }; null on error.
+  // Opens the system folder picker (macOS), or the page's own where there is none (Android TV).
+  // Resolves { cancelled } or { dir, unfinished }; null on error.
   function chooseFolder() {
-    toast(folderChosen ? 'Choose a new folder in the window that just opened.'
-      : 'Choose where to save your downloads in the window that just opened.');
-    return api('change-folder').then(function (r) {
+    var inPage = window.imdbmodHost && window.imdbmodHost.folderPicker === 'page';
+    if (!inPage) {
+      toast(folderChosen ? 'Choose a new folder in the window that just opened.'
+        : 'Choose where to save your downloads in the window that just opened.');
+    }
+    return (inPage ? pickFolderInPage() : api('change-folder')).then(function (r) {
       if (!r.cancelled) {
-        var where = String(r.dir).replace(/^\/Users\/[^/]+/, '~');
+        var where = r.label || String(r.dir).replace(/^\/Users\/[^/]+/, '~');
         var left = r.unfinished ? ' ' + (r.unfinished === 1 ? 'The download in progress' : 'The ' + r.unfinished + ' downloads in progress') +
           ' will finish in the old folder.' : '';
         toast((folderChosen ? 'New downloads will be saved in ' : 'Downloads will be saved in ') + where + '.' + left);
@@ -138,6 +147,98 @@
   }
 
   window.imdbmodChooseDownloadsFolder = chooseFolder;   // Settings → Stremio Plus (features.js)
+
+  // The folder browser for platforms without a system folder picker (Android TV): the drives
+  // (the device itself and any USB drive), their folders, New folder and Use this folder.
+  // The platform's helper may first need file access, which the user turns on in its settings.
+  function pickFolderInPage() {
+    return new Promise(function (resolve) {
+      var at = null;                                  // the folder shown: { path, label, parent, folders }
+      var naming = false;
+      var waiting = null;                             // checking for file access while the settings are open
+      var box = window.imdbmodDialog('imdbmod-folder-dialog', '', onClick);
+      box.onclose = function () { clearInterval(waiting); finish({ cancelled: true }); };
+      function finish(r) { if (resolve) { var res = resolve; resolve = null; res(r); } }
+      var CANCEL = '<button type="button" class="imdbmod-action imdbmod-action-secondary" data-close>Cancel</button>';
+
+      function show(title, body, buttons, focus) {
+        box.setContent('<div class="imdbmod-modal-title">' + esc(title) + '</div><div class="imdbmod-modal-body">' + body + '</div>' +
+          '<div class="imdbmod-modal-buttons">' + buttons + '</div>');
+        var el = (focus && box.querySelector(focus)) || box.querySelector('.imdbmod-folder-row') || box.querySelector('.imdbmod-modal-buttons button:last-child');
+        if (el) el.focus({ preventScroll: true });
+      }
+      function row(kind, path, icon, name, note) {
+        return '<button type="button" class="imdbmod-folder-row" data-kind="' + kind + '" data-path="' + esc(path) + '">' + icon +
+          '<span class="imdbmod-folder-name">' + esc(name) + '</span>' + (note ? '<span class="imdbmod-folder-note">' + esc(note) + '</span>' : '') + '</button>';
+      }
+      function failed(err) {
+        show('Choose a download folder', '<p>' + esc(err.message) + '</p>', CANCEL + '<button type="button" class="imdbmod-action" data-drives>Start again</button>');
+      }
+
+      function drives() {
+        at = null;
+        api('drives', null, 'GET').then(function (r) {
+          if (!r.access) return askAccess();
+          show('Choose a download folder', '<p class="imdbmod-muted">Where should downloads be saved? A USB drive has the most room.</p>' +
+            '<div class="imdbmod-folder-list">' + r.drives.map(function (d) {
+              return row('drive', d.path, ICON.drive, d.name, size(d.free) + ' free');
+            }).join('') + '</div>', CANCEL);
+        }, failed);
+      }
+      function askAccess() {
+        show('Allow access to files', '<p>To save downloads in a folder you choose, on this device or a USB drive, Stremio Plus needs access to files.</p>' +
+          '<p class="imdbmod-muted">On the next screen, find <b>Stremio Plus</b> in the list, turn it on, then press Back to come back here.</p>',
+          CANCEL + '<button type="button" class="imdbmod-action" data-grant>Open settings</button>', '[data-grant]');
+      }
+      function open(path) {
+        api('folders', { path: path }, 'GET').then(function (r) {
+          at = r;
+          var rows = [r.parent ? row('folder', r.parent, ICON.back, 'Back') : row('drives', '', ICON.back, 'All drives')]
+            .concat(r.folders.map(function (f) { return row('folder', r.path + '/' + f, ICON.folder, f); }));
+          var name = naming ? '<div class="imdbmod-folder-new"><input type="text" class="imdbmod-folder-input" placeholder="New folder name" aria-label="New folder name" spellcheck="false">' +
+            '<button type="button" class="imdbmod-action" data-create>Create</button></div>' : '';
+          show('Choose a download folder', '<p class="imdbmod-folder-where">' + ICON.folder + '<span>' + esc(r.label) + '</span><span class="imdbmod-folder-note">' + size(r.free) + ' free</span></p>' +
+            name + '<div class="imdbmod-folder-list">' + rows.join('') + '</div>' +
+            (r.writable ? '' : '<p class="imdbmod-muted">Stremio Plus can\'t save in this folder. Open another one.</p>'),
+            CANCEL + '<button type="button" class="imdbmod-action imdbmod-action-secondary" data-new>' + ICON.add + 'New folder</button>' +
+            '<button type="button" class="imdbmod-action" data-use' + (r.writable ? '' : ' disabled') + '>Use this folder</button>',
+            naming ? '.imdbmod-folder-input' : null);
+        }, failed);
+      }
+
+      function onClick(e) {
+        var t = e.target;
+        var r = t.closest('.imdbmod-folder-row');
+        if (r) { naming = false; return r.getAttribute('data-kind') === 'drives' ? drives() : open(r.getAttribute('data-path')); }
+        if (t.closest('[data-drives]')) return drives();
+        if (t.closest('[data-new]') && at) { naming = !naming; return open(at.path); }
+        if (t.closest('[data-create]') && at) {
+          var input = box.querySelector('.imdbmod-folder-input');
+          var name = input ? input.value.trim() : '';
+          if (!name) return input && input.focus();
+          return api('mkdir', { path: at.path, name: name }).then(function (made) { naming = false; open(made.path); }, failed);
+        }
+        if (t.closest('[data-use]') && at && at.writable) {
+          return api('set-folder', { path: at.path }).then(function (set) {
+            finish({ dir: set.dir, label: set.label, unfinished: set.unfinished });
+            box.close();
+          }, failed);
+        }
+        if (t.closest('[data-grant]')) {
+          api('grant-access').then(function () {
+            clearInterval(waiting);
+            waiting = setInterval(function () {     // back from the settings with access: carry on
+              api('drives', null, 'GET').then(function (d) { if (d.access) { clearInterval(waiting); drives(); } }, function () {});
+            }, 1000);
+          }, failed);
+        }
+      }
+      box.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' && e.target.classList.contains('imdbmod-folder-input')) { e.preventDefault(); var b = box.querySelector('[data-create]'); if (b) b.click(); }
+      });
+      drives();
+    });
+  }
 
   // ---- Stremio's own "Download video" menu item → our downloader ------------
 
@@ -930,16 +1031,29 @@
       panel.setAttribute('role', 'dialog');
       panel.setAttribute('aria-label', 'Downloads');
       panel.addEventListener('click', onPanelClick);
+      // Arrow keys (a TV remote's) stay in the panel: Stremio's arrow navigation asks with this
+      // event before it looks outside a container.
+      panel.addEventListener('navnotarget', function (e) { e.preventDefault(); });
       document.body.appendChild(panel);
       document.addEventListener('mousedown', onOutside, true);
     }
     panel.classList.toggle('imdbmod-dl-onplayer', isPlayer());
     renderPanel();
+    // Like a dialog: focus goes into the panel (no ring after a click: :focus-visible).
+    if (!panel.contains(document.activeElement)) { var first = firstPanelButton(); if (first) first.focus({ preventScroll: true }); }
     refresh();
+  }
+  function firstPanelButton() {
+    return panel && (panel.querySelector('.imdbmod-dl-list button') || panel.querySelector('.imdbmod-dl-foot button') || panel.querySelector('button'));
   }
   function closePanel() {
     if (!panel) return;
+    var hadFocus = panel.contains(document.activeElement);
     panel.remove();
+    if (hadFocus) {
+      var nav = [].filter.call(document.querySelectorAll('.imdbmod-dl-nav, .imdbmod-dl-player'), function (b) { return b.offsetParent; })[0];
+      if (nav) nav.focus({ preventScroll: true });
+    }
     panel = null;
     focusId = null;
     document.removeEventListener('mousedown', onOutside, true);
@@ -984,7 +1098,7 @@
     if (d.status === 'paused') return iconButton('resume', d.id, ICON.resume, 'Resume') + iconButton('cancel', d.id, ICON.close, 'Cancel download');
     if (d.status === 'error') return iconButton('resume', d.id, ICON.retry, 'Try again') + iconButton('cancel', d.id, ICON.close, 'Remove');
     if (d.missing) return iconButton('forget', d.id, ICON.close, 'Remove from list');
-    return iconButton('open', d.id, ICON.play, 'Play', 'imdbmod-dl-accent') + iconButton('reveal', d.id, ICON.folder, 'Show in Finder') +
+    return iconButton('open', d.id, ICON.play, 'Play', 'imdbmod-dl-accent') + (canShowFolder() ? iconButton('reveal', d.id, ICON.folder, 'Show in Finder') : '') +
       iconButton('delete', d.id, ICON.trash, 'Delete file') + iconButton('hide', d.id, ICON.close, 'Remove from list');
   }
 
@@ -1037,7 +1151,7 @@
     if (!panel) return;
     var visible = items.filter(function (d) { return !(meta[d.id] && meta[d.id].hidden); }).reverse();
     var html = '<div class="imdbmod-dl-head"><div class="imdbmod-dl-heading">Downloads</div>' +
-      (folderChosen ? iconButton('folder', '', ICON.folder, 'Open downloads folder') : '') + iconButton('close', '', ICON.close, 'Close') + '</div>';
+      (folderChosen && canShowFolder() ? iconButton('folder', '', ICON.folder, 'Open downloads folder') : '') + iconButton('close', '', ICON.close, 'Close') + '</div>';
     if (loadError) {
       html += '<div class="imdbmod-dl-empty">' + ICON.download + '<p>Downloads aren\'t available right now.</p>' +
         '<p class="imdbmod-dl-sub">Quit Stremio and open it again to turn them on.<br>(' + esc(loadError) + ')</p></div>';
@@ -1059,15 +1173,27 @@
         '<button type="button" class="imdbmod-dl-link" data-action="change-folder-go">Choose</button></div>';
     } else if (downloadsDir && !loadError) {
       html += '<div class="imdbmod-dl-foot"><span class="imdbmod-dl-path" title="' + esc(downloadsDir) + '">' + ICON.folder +
-        esc(downloadsDir.replace(/^\/Users\/[^/]+/, '~')) + '</span>' +
+        esc(downloadsDirLabel || downloadsDir.replace(/^\/Users\/[^/]+/, '~')) + '</span>' +
         '<button type="button" class="imdbmod-dl-link" data-action="change-folder">Change</button></div>' +
-        '<div class="imdbmod-dl-note">Downloads keep going after you close Stremio.</div>';
+        (supportsHere('backgroundDownloads') ? '<div class="imdbmod-dl-note">Downloads keep going after you close Stremio.</div>' : '');
     }
     var scroll = panel.querySelector('.imdbmod-dl-list');
     var top = scroll ? scroll.scrollTop : 0;
+    // The panel redraws every second while downloading: keep a keyboard's or TV remote's focus
+    // on the same button (or its row, or the panel) instead of losing it each time.
+    var had = panel.contains(document.activeElement) ? document.activeElement : null;
+    var hadAction = had && had.getAttribute('data-action'), hadId = had && (had.getAttribute('data-id') || '');
+    var hadRow = had && had.closest('[data-row]') && had.closest('[data-row]').getAttribute('data-row');
     panel.innerHTML = html;
     var list = panel.querySelector('.imdbmod-dl-list');
     if (list) list.scrollTop = top;
+    if (had) {
+      var again = panel.querySelector('[data-action="' + hadAction + '"]' + (hadId ? '[data-id="' + hadId + '"]' : ':not([data-id])')) ||
+        // A question just opened in the row: start on its safe answer ("No", "Keep").
+        (hadRow && (panel.querySelector('[data-row="' + hadRow + '"] [data-action="keep"]') || panel.querySelector('[data-row="' + hadRow + '"] button'))) ||
+        firstPanelButton();
+      if (again) again.focus({ preventScroll: true });
+    }
     if (focusId) {
       var row = panel.querySelector('[data-row="' + focusId + '"]');
       if (row && !panel.__scrolled) { row.scrollIntoView({ block: 'nearest' }); panel.__scrolled = true; }
@@ -1182,7 +1308,8 @@
     // Player button
     '.imdbmod-dl-ringbtn { display: flex; align-items: center; justify-content: center; cursor: pointer; }',
     // Source rows: our button sits next to Stremio's play button, same size and look.
-    '[class*="stream-"]:has(> .imdbmod-dl-source) { grid-template-columns: minmax(0, 1fr) auto auto !important; }',
+    // The row is also an arrow-key container (like Stremio's dropdowns), so a TV remote's Right reaches the button.
+    '[class*="stream-"]:has(> .imdbmod-dl-source) { grid-template-columns: minmax(0, 1fr) auto auto !important; --spatial-navigation-contain: contain; }',
     '.imdbmod-dl-source .imdbmod-dl-glyph { width: 100%; height: 100%; }',
     '.imdbmod-dl-source .imdbmod-dl-state { color: inherit; }',
     '.imdbmod-dl-source[data-status="idle"] .imdbmod-dl-state svg { width: var(--imdbmod-icon, 1rem); height: var(--imdbmod-icon, 1rem); }',
@@ -1204,6 +1331,25 @@
     '.imdbmod-srcsort.imdbmod-open .imdbmod-srcsort-list { display: block; }',
     '.imdbmod-srcsort-option { display: flex; align-items: center; height: 3rem; padding: 1rem; font-size: var(--font-size-normal, 1rem); cursor: pointer; outline: none; }',
     '.imdbmod-srcsort-option span { flex: 1; }',
+    // Folder browser (platforms without a system folder picker): rows like Stremio's dropdown options,
+    // the name box like the sources search box.
+    '.imdbmod-folder-dialog .imdbmod-modal-box { width: 40rem; }',
+    '.imdbmod-folder-list { display: flex; flex-direction: column; max-height: 21rem; overflow-y: auto; border-radius: var(--border-radius); }',
+    '.imdbmod-folder-row { display: flex; align-items: center; gap: 1rem; flex: none; height: 3rem; padding: 1rem; border: 0; border-radius: var(--border-radius);',
+    '  background: none; color: inherit; font: inherit; font-size: var(--font-size-normal, 1rem); text-align: left; cursor: pointer; outline: none; }',
+    '.imdbmod-folder-row:hover, .imdbmod-folder-row:focus-visible { background-color: var(--surface-background-color, var(--overlay-color)); }',
+    '.imdbmod-folder-row svg, .imdbmod-folder-where svg { flex: none; width: 1.25rem; height: 1.25rem; }',
+    '.imdbmod-folder-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+    '.imdbmod-folder-note { flex: none; color: var(--foreground-color-secondary, color-mix(in srgb, var(--foreground-color-primary) 60%, transparent)); }',
+    '.imdbmod-folder-where { display: flex; align-items: center; gap: 1rem; margin: 0 0 .5rem; padding: 0 1rem; font-weight: 500; }',
+    '.imdbmod-folder-where span:nth-child(2) { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+    '.imdbmod-folder-new { display: flex; gap: 1rem; margin: 0 0 .5rem; }',
+    '.imdbmod-folder-input { flex: 1; min-width: 0; height: 3.5rem; padding: 0 1.125rem; border: 0; border-radius: 2.5rem; outline: none; font: inherit;',
+    '  background-color: var(--surface-background-color, var(--overlay-color)); color: var(--foreground-color-primary, var(--primary-foreground-color)); }',
+    '.imdbmod-folder-input:focus { box-shadow: inset 0 0 0 2px var(--accent-color, var(--primary-accent-color)); }',
+    '.imdbmod-folder-new .imdbmod-action { flex: none; }',
+    '.imdbmod-folder-dialog .imdbmod-action svg { flex: none; width: 1.3rem; height: 1.3rem; margin-right: .5rem; }',
+    '.imdbmod-folder-dialog .imdbmod-action[disabled] { opacity: .4; cursor: default; }',
     '[data-imdbmod-filtered] { display: none !important; }',
     '.imdbmod-srcfilter { position: relative; z-index: 19; display: flex; flex-direction: column; gap: .5rem; margin-top: .6rem; overflow: visible !important; }',
     '.imdbmod-srcfilter-search { display: flex; align-items: center; gap: .6rem; height: 3rem; padding: 0 .375rem 0 1.125rem; border-radius: 2.5rem; cursor: text;',
@@ -1263,7 +1409,8 @@
     '.imdbmod-dl-ringbtn[data-status="finished"] .imdbmod-ring-fill { stroke: var(--action-background-color, var(--secondary-accent-color)); }',
     '.imdbmod-dl-ringbtn[data-status="paused"] .imdbmod-ring-fill { stroke: rgba(255,255,255,.55); }',
     // Panel (dropdown under the top bar, like Stremio's own menus)
-    '.imdbmod-dl-panel { position: fixed; top: calc(var(--horizontal-nav-bar-size, 5.5rem) - .5rem); right: 1.5rem; z-index: 99999;',
+    // An arrow-key container (like Stremio's dropdowns): a TV remote's arrows stay in the panel.
+    '.imdbmod-dl-panel { --spatial-navigation-contain: contain; position: fixed; top: calc(var(--horizontal-nav-bar-size, 5.5rem) - .5rem); right: 1.5rem; z-index: 99999;',
     '  width: min(27rem, calc(100vw - 3rem)); max-height: calc(100vh - var(--horizontal-nav-bar-size, 5.5rem) - 1.5rem); display: flex; flex-direction: column;',
     '  border-radius: var(--border-radius); background: var(--modal-background-color); color: var(--foreground-color-primary, var(--primary-foreground-color));',
     '  box-shadow: var(--outer-glow); overflow: hidden; animation: imdbmod-in .16s ease-out; }',
@@ -1391,7 +1538,10 @@
     });
   }
   window.addEventListener('imdbmod-features', schedule);
-  function hasDownloads() { return !window.imdbmodSupports || window.imdbmodSupports('downloads'); }
+  function hasDownloads() { return supportsHere('downloads'); }
+  function supportsHere(name) { return !window.imdbmodSupports || window.imdbmodSupports(name); }
+  // "Show in Finder" and "Open downloads folder": desktops only.
+  function canShowFolder() { return supportsHere('showInFolder'); }
   function removeAll(selector) { document.querySelectorAll(selector).forEach(function (el) { el.remove(); }); }
   // Source list back to Stremio's own: no sort or filters, rows in the addon's order.
   function removeSourceTools() {

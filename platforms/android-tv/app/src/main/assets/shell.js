@@ -74,10 +74,36 @@
   }
   setInterval(checkStreamingServer, 2000);            // often enough to start it while the app opens
 
+  // The page's requests to the helper (/__imdb/downloads/..., /__imdb/settings, ...): on the Mac
+  // a local Node helper answers them; here the app does (Downloads.java), through the bridge,
+  // which unlike the WebView's request hook also gets the request's body.
+  var HELPER = /^(?:https:\/\/web\.stremio\.com)?(\/__imdb\/(?:downloads\/|local\/|settings)[^#]*)$/;
+  var pageFetch = window.fetch;
+  window.fetch = function (input, init) {
+    var url = typeof input === 'string' ? input : (input && input.url) || '';
+    var m = HELPER.exec(url);
+    if (!m) return pageFetch.apply(this, arguments);
+    return new Promise(function (resolve) {
+      var r = JSON.parse(window.StremioPlusShell.helper((init && init.method) || 'GET', m[1], (init && typeof init.body === 'string') ? init.body : ''));
+      resolve(new Response(JSON.stringify(r.body), { status: r.status, headers: { 'content-type': 'application/json' } }));
+    });
+  };
+
+  // The remote's Back: first close our open panel, dialog or menu (they all close on Escape, which
+  // a remote doesn't have), as Back does in Stremio's TV app; only then go back a page.
+  // MainActivity calls this and goes back when it returns false.
+  var CLOSES_ON_ESCAPE = '.imdbmod-modal, .imdbmod-dl-panel, .imdbmod-srcfilter.imdbmod-open, .imdbmod-srcsort.imdbmod-open';
+  window.__plusBack = function () {
+    if (!document.querySelector(CLOSES_ON_ESCAPE)) return false;
+    (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true, cancelable: true }));
+    return true;
+  };
+
   // Tells the shared page scripts (web/) what this platform can't do yet, so they hide it.
   window.imdbmodHost = {
     platform: 'android-tv',
     remote: true,   // used with a TV remote: no mouse, and typing means the on-screen keyboard
-    unsupported: ['downloads', 'localFiles', 'sourceDownload', 'seasonDownload', 'playerDownload', 'menuBarIcon', 'carryLogin'],
+    folderPicker: 'page',   // no system folder picker on Android TV: the page shows its own
+    unsupported: ['localFiles', 'seasonDownload', 'menuBarIcon', 'carryLogin', 'showInFolder', 'backgroundDownloads'],
   };
 })();
