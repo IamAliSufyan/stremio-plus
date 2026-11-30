@@ -104,6 +104,6 @@
     platform: 'android-tv',
     remote: true,   // used with a TV remote: no mouse, and typing means the on-screen keyboard
     folderPicker: 'page',   // no system folder picker on Android TV: the page shows its own
-    unsupported: ['localFiles', 'seasonDownload', 'menuBarIcon', 'carryLogin', 'showInFolder', 'backgroundDownloads'],
+    unsupported: ['menuBarIcon', 'carryLogin', 'showInFolder', 'trash'],
   };
 })();

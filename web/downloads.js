@@ -147,11 +147,24 @@
   }
 
   window.imdbmodChooseDownloadsFolder = chooseFolder;   // Settings → Stremio Plus (features.js)
+  window.imdbmodPickFolder = function (opts) { return pickFolderInPage(opts); };   // the Library's "Add folder" (features.js)
 
   // The folder browser for platforms without a system folder picker (Android TV): the drives
   // (the device itself and any USB drive), their folders, New folder and Use this folder.
   // The platform's helper may first need file access, which the user turns on in its settings.
-  function pickFolderInPage() {
+  // By default it chooses the downloads folder; the Library's "Add folder" passes its own
+  // options (features.js): title, intro, why it needs access, and use(path) -> Promise of the result.
+  var DOWNLOAD_FOLDER = {
+    title: 'Choose a download folder',
+    intro: 'Where should downloads be saved? A USB drive has the most room.',
+    access: 'To save downloads in a folder you choose, on this device or a USB drive, Stremio Plus needs access to files.',
+    needsWrite: true,
+    use: function (path) {
+      return api('set-folder', { path: path }).then(function (set) { return { dir: set.dir, label: set.label, unfinished: set.unfinished }; });
+    },
+  };
+  function pickFolderInPage(opts) {
+    opts = opts || DOWNLOAD_FOLDER;
     return new Promise(function (resolve) {
       var at = null;                                  // the folder shown: { path, label, parent, folders }
       var naming = false;
@@ -172,21 +185,21 @@
           '<span class="imdbmod-folder-name">' + esc(name) + '</span>' + (note ? '<span class="imdbmod-folder-note">' + esc(note) + '</span>' : '') + '</button>';
       }
       function failed(err) {
-        show('Choose a download folder', '<p>' + esc(err.message) + '</p>', CANCEL + '<button type="button" class="imdbmod-action" data-drives>Start again</button>');
+        show(opts.title, '<p>' + esc(err.message) + '</p>', CANCEL + '<button type="button" class="imdbmod-action" data-drives>Start again</button>');
       }
 
       function drives() {
         at = null;
         api('drives', null, 'GET').then(function (r) {
           if (!r.access) return askAccess();
-          show('Choose a download folder', '<p class="imdbmod-muted">Where should downloads be saved? A USB drive has the most room.</p>' +
+          show(opts.title, '<p class="imdbmod-muted">' + esc(opts.intro) + '</p>' +
             '<div class="imdbmod-folder-list">' + r.drives.map(function (d) {
               return row('drive', d.path, ICON.drive, d.name, size(d.free) + ' free');
             }).join('') + '</div>', CANCEL);
         }, failed);
       }
       function askAccess() {
-        show('Allow access to files', '<p>To save downloads in a folder you choose, on this device or a USB drive, Stremio Plus needs access to files.</p>' +
+        show('Allow access to files', '<p>' + esc(opts.access) + '</p>' +
           '<p class="imdbmod-muted">On the next screen, find <b>Stremio Plus</b> in the list, turn it on, then press Back to come back here.</p>',
           CANCEL + '<button type="button" class="imdbmod-action" data-grant>Open settings</button>', '[data-grant]');
       }
@@ -197,11 +210,12 @@
             .concat(r.folders.map(function (f) { return row('folder', r.path + '/' + f, ICON.folder, f); }));
           var name = naming ? '<div class="imdbmod-folder-new"><input type="text" class="imdbmod-folder-input" placeholder="New folder name" aria-label="New folder name" spellcheck="false">' +
             '<button type="button" class="imdbmod-action" data-create>Create</button></div>' : '';
-          show('Choose a download folder', '<p class="imdbmod-folder-where">' + ICON.folder + '<span>' + esc(r.label) + '</span><span class="imdbmod-folder-note">' + size(r.free) + ' free</span></p>' +
+          var usable = r.writable || !opts.needsWrite;
+          show(opts.title, '<p class="imdbmod-folder-where">' + ICON.folder + '<span>' + esc(r.label) + '</span><span class="imdbmod-folder-note">' + size(r.free) + ' free</span></p>' +
             name + '<div class="imdbmod-folder-list">' + rows.join('') + '</div>' +
-            (r.writable ? '' : '<p class="imdbmod-muted">Stremio Plus can\'t save in this folder. Open another one.</p>'),
+            (usable ? '' : '<p class="imdbmod-muted">Stremio Plus can\'t save in this folder. Open another one.</p>'),
             CANCEL + '<button type="button" class="imdbmod-action imdbmod-action-secondary" data-new>' + ICON.add + 'New folder</button>' +
-            '<button type="button" class="imdbmod-action" data-use' + (r.writable ? '' : ' disabled') + '>Use this folder</button>',
+            '<button type="button" class="imdbmod-action" data-use' + (usable ? '' : ' disabled') + '>Use this folder</button>',
             naming ? '.imdbmod-folder-input' : null);
         }, failed);
       }
@@ -218,9 +232,9 @@
           if (!name) return input && input.focus();
           return api('mkdir', { path: at.path, name: name }).then(function (made) { naming = false; open(made.path); }, failed);
         }
-        if (t.closest('[data-use]') && at && at.writable) {
-          return api('set-folder', { path: at.path }).then(function (set) {
-            finish({ dir: set.dir, label: set.label, unfinished: set.unfinished });
+        if (t.closest('[data-use]') && at && (at.writable || !opts.needsWrite)) {
+          return opts.use(at.path).then(function (result) {
+            finish(result);
             box.close();
           }, failed);
         }
@@ -1034,6 +1048,36 @@
       // Arrow keys (a TV remote's) stay in the panel: Stremio's arrow navigation asks with this
       // event before it looks outside a container.
       panel.addEventListener('navnotarget', function (e) { e.preventDefault(); });
+      // Up and Down are handled here: Stremio's arrow navigation skips rows the list has scrolled
+      // out of view and scrolls a little per press instead, and the player would change the volume.
+      panel.addEventListener('keydown', function (e) {
+        var up = e.key === 'ArrowUp', down = e.key === 'ArrowDown';
+        if ((!up && !down) || e.altKey || e.ctrlKey || e.metaKey || e.target.matches('input, textarea')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        var from = document.activeElement;
+        if (!panel.contains(from)) return;
+        // Positions as if the list were unrolled: rows scrolled out of view keep their place
+        // between the header and the folder line below the list.
+        var list = panel.querySelector('.imdbmod-dl-list');
+        var lr = list && list.getBoundingClientRect(), extra = list ? list.scrollHeight - list.clientHeight : 0;
+        function place(el) {
+          var r = el.getBoundingClientRect(), shift = 0;
+          if (list && list.contains(el)) shift = list.scrollTop;
+          else if (list && r.top >= lr.bottom) shift = extra;
+          return { top: r.top + shift, bottom: r.bottom + shift, left: r.left, right: r.right };
+        }
+        var f = place(from), best = null, bestScore = Infinity;
+        panel.querySelectorAll('button').forEach(function (b) {
+          if (b === from || !b.offsetParent) return;
+          var r = place(b);
+          var gap = up ? f.top - r.bottom : r.top - f.bottom;
+          if (gap < -1) return;
+          var score = gap * 4 + Math.abs((r.left + r.right) / 2 - (f.left + f.right) / 2);
+          if (score < bestScore) { best = b; bestScore = score; }
+        });
+        if (best) best.focus();             // scrolls it into view
+      });
       document.body.appendChild(panel);
       document.addEventListener('mousedown', onOutside, true);
     }
@@ -1041,7 +1085,16 @@
     renderPanel();
     // Like a dialog: focus goes into the panel (no ring after a click: :focus-visible).
     if (!panel.contains(document.activeElement)) { var first = firstPanelButton(); if (first) first.focus({ preventScroll: true }); }
-    refresh();
+    refresh().then(function () {
+      // The fresh list can put other rows on top: start at the top if focus hasn't moved yet.
+      if (first && panel && document.activeElement && document.activeElement.getAttribute('data-action') === first.getAttribute('data-action') &&
+          document.activeElement.getAttribute('data-id') === first.getAttribute('data-id')) {
+        var top = firstPanelButton();
+        if (top) top.focus({ preventScroll: true });
+        var list = panel.querySelector('.imdbmod-dl-list');
+        if (list) list.scrollTop = 0;
+      }
+    });
   }
   function firstPanelButton() {
     return panel && (panel.querySelector('.imdbmod-dl-list button') || panel.querySelector('.imdbmod-dl-foot button') || panel.querySelector('button'));
@@ -1182,15 +1235,19 @@
     // The panel redraws every second while downloading: keep a keyboard's or TV remote's focus
     // on the same button (or its row, or the panel) instead of losing it each time.
     var had = panel.contains(document.activeElement) ? document.activeElement : null;
-    var hadAction = had && had.getAttribute('data-action'), hadId = had && (had.getAttribute('data-id') || '');
+    // The same button again: same action, for the same download, season or episode.
+    var hadKey = had && ['data-action', 'data-id', 'data-group', 'data-index'].map(function (n) {
+      return had.hasAttribute(n) ? '[' + n + '="' + had.getAttribute(n).replace(/"/g, '\\"') + '"]' : ':not([' + n + '])';
+    }).join('');
     var hadRow = had && had.closest('[data-row]') && had.closest('[data-row]').getAttribute('data-row');
     panel.innerHTML = html;
     var list = panel.querySelector('.imdbmod-dl-list');
     if (list) list.scrollTop = top;
     if (had) {
-      var again = panel.querySelector('[data-action="' + hadAction + '"]' + (hadId ? '[data-id="' + hadId + '"]' : ':not([data-id])')) ||
-        // A question just opened in the row: start on its safe answer ("No", "Keep").
-        (hadRow && (panel.querySelector('[data-row="' + hadRow + '"] [data-action="keep"]') || panel.querySelector('[data-row="' + hadRow + '"] button'))) ||
+      var again = panel.querySelector('button' + hadKey) ||
+        // A question just opened (on a download or a season): start on its safe answer ("No", "Keep").
+        panel.querySelector('[data-action="keep"]') ||
+        (hadRow && panel.querySelector('[data-row="' + hadRow + '"] button')) ||
         firstPanelButton();
       if (again) again.focus({ preventScroll: true });
     }

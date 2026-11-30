@@ -62,7 +62,16 @@ final class PagePatcher {
 
             if (!"GET".equals(request.getMethod())) return null;
             if (path.equals("/") || path.equals("/index.html")) {
-                String html = fetch(url.toString(), request.getRequestHeaders());
+                // Tried three times: if it fails, the WebView loads Stremio without the mod.
+                String html = null;
+                for (int attempt = 1; html == null; attempt++) {
+                    try {
+                        html = fetch(url.toString(), request.getRequestHeaders());
+                    } catch (IOException e) {
+                        if (attempt == 3) throw e;
+                        android.os.SystemClock.sleep(1000L * attempt);
+                    }
+                }
                 html = html.replaceFirst("<head>", "<head><script src=\"/__imdb/shell.js\"></script><script src=\"/__imdb/mod.js\"></script>");
                 return text("text/html", html);
             }

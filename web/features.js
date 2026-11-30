@@ -37,9 +37,13 @@
       if (e.target === overlay || e.target.closest('[data-close]')) return close();
       if (onClick) onClick(e);
     });
+    // Focus goes back to what opened the dialog (a TV remote would otherwise start from nowhere).
+    var opener = document.activeElement;
     function close() {
+      var hadFocus = overlay.contains(document.activeElement) || document.activeElement === document.body;
       overlay.remove();
       document.removeEventListener('keydown', onKey, true);
+      if (hadFocus && opener && opener !== document.body && opener.isConnected) opener.focus({ preventScroll: true });
       if (overlay.onclose) overlay.onclose();
     }
     function onKey(e) { if (e.key === 'Escape') { e.stopPropagation(); close(); } }
@@ -1397,14 +1401,45 @@
       else toastLocal('This video was moved or deleted, so it was taken off Local files.');
     });
   }
+  // Platforms without a Trash (Android TV) delete for good, so they ask first.
+  function hasTrash() { return !window.imdbmodSupports || window.imdbmodSupports('trash'); }
+  function canReveal() { return !window.imdbmodSupports || window.imdbmodSupports('showInFolder'); }
   function deleteLocal(id) {
     var file = findLocal(id);
     if (!file) return;
+    if (hasTrash()) return doDeleteLocal(id, file);
+    var box = dialog('imdbmod-local-delete', '<div class="imdbmod-modal-title">Delete "' + esc(localTitle(file)) + '"?</div>' +
+      '<div class="imdbmod-modal-body"><p>The video file is deleted from this device. This can\'t be undone.</p></div>' +
+      '<div class="imdbmod-modal-buttons"><button type="button" class="imdbmod-action imdbmod-action-secondary" data-close>Keep</button>' +
+      '<button type="button" class="imdbmod-action" data-delete>Delete</button></div>', function (e) {
+      if (e.target.closest('[data-delete]')) { box.close(); doDeleteLocal(id, file); }
+    });
+    var keep = box.querySelector('.imdbmod-modal-buttons [data-close]');
+    if (keep) keep.focus({ preventScroll: true });          // the safe answer first
+  }
+  function doDeleteLocal(id, file) {
     localApi('delete?id=' + encodeURIComponent(id), 'POST').then(function (r) {
       if (r && r.error) toastLocal(r.error);
-      else toastLocal('"' + localTitle(file) + '" was moved to the Trash.');
+      else toastLocal('"' + localTitle(file) + '" was ' + (hasTrash() ? 'moved to the Trash.' : 'deleted.'));
       loadLocal();
     }, function () { toastLocal("Couldn't delete the video."); });
+  }
+  // Add a folder of videos: the system's folder picker, or the page's own where there's none.
+  function addLocalFolder() {
+    var inPage = window.imdbmodHost && window.imdbmodHost.folderPicker === 'page' && window.imdbmodPickFolder;
+    var pick = inPage ? window.imdbmodPickFolder({
+      title: 'Add a folder to your Library',
+      intro: 'Choose a folder with videos, on this device or a USB drive.',
+      access: 'To show videos from a folder you choose, on this device or a USB drive, Stremio Plus needs access to files.',
+      needsWrite: false,
+      use: function (path) {
+        return localApi('add-folder?path=' + encodeURIComponent(path), 'POST').then(function (r) {
+          if (r && r.error) throw new Error(r.error);
+          return r;
+        });
+      },
+    }) : localApi('add-folder', 'POST');
+    pick.then(function (r) { if (r && r.success) loadLocal(); });
   }
 
   // Stremio's poster menu: open below the "⋮" button, close on any other click or Escape.
@@ -1427,7 +1462,7 @@
     button.classList.add('active');
     button.closest('.imdbmod-local-item').classList.add('active');
     button.insertAdjacentHTML('beforeend', '<div class="' + M.popup + '" data-local-popup="' + esc(id) + '"><div class="' + M.list + '">' +
-      option('play', 'Play') + option('reveal', 'Show in Finder') + option('delete', 'Move to Trash') + '</div></div>');
+      option('play', 'Play') + (canReveal() ? option('reveal', 'Show in Finder') : '') + option('delete', hasTrash() ? 'Move to Trash' : 'Delete') + '</div></div>');
   }
   document.addEventListener('click', function (e) {
     if (!(e.target.closest && e.target.closest('.imdbmod-local [data-local-menu]'))) closeLocalMenu();
@@ -1518,14 +1553,12 @@
       localApi('remove-folder?path=' + encodeURIComponent(remove.getAttribute('data-remove')), 'POST').then(loadLocal);
       return;
     }
-    if (e.target.closest('[data-add-folder]')) {
-      localApi('add-folder', 'POST').then(function (r) { if (r && r.success) loadLocal(); });
-    }
+    if (e.target.closest('[data-add-folder]')) addLocalFolder();
   }
   // Right-click a local video: show it in Finder.
   document.addEventListener('contextmenu', function (e) {
     var link = e.target.closest && e.target.closest('.imdbmod-local [data-file]');
-    if (!link) return;
+    if (!link || !canReveal()) return;
     e.preventDefault();
     localApi('reveal?id=' + encodeURIComponent(link.getAttribute('data-file')), 'POST');
   }, true);

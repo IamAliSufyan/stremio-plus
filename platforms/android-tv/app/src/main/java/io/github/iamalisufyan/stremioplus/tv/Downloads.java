@@ -39,7 +39,8 @@ import java.util.regex.Pattern;
  * requests here through the JavaScript bridge. The Mac uses the download manager inside Stremio's
  * streaming server, but on the TV that server belongs to Stremio's own app: so each download here
  * reads the stream link Stremio gives (for a torrent, that same server) and writes the file into
- * the folder the user chose, on the TV or on a USB drive. Downloads carry on after the app restarts.
+ * the folder the user chose, on the TV or on a USB drive. Downloads carry on after the app restarts,
+ * and while any are running DownloadService keeps the app alive after its screen is closed.
  */
 final class Downloads {
     private static final String TAG = "StremioPlusDownloads";
@@ -66,12 +67,24 @@ final class Downloads {
     private final Map<String, Item> items = new LinkedHashMap<>();
     private String dir = "";
 
+    // "Download season": every episode is queued here and they download one at a time, in order,
+    // like the Mac helper's queue. state: queued, started, done or skipped.
+    private static final class Episode { String url, title, state, downloadId; }
+    private static final class Group { String id, name, poster; boolean paused; final List<Episode> episodes = new ArrayList<>(); }
+    private final List<Group> queue = new ArrayList<>();
+
+    // The Library's Local files: folders the user added (the downloads folder is always shown).
+    private final List<String> localFolders = new ArrayList<>();
+    private final Map<String, File> localFiles = new LinkedHashMap<>();   // id -> file, from the last scan
+
     private Downloads(Context context) {
         this.context = context;
         this.stateFile = new File(context.getFilesDir(), "downloads.json");
         load();
-        // Downloads that were running when the app stopped carry on.
+        // Downloads that were running when the app stopped carry on, and so does a season queue.
         for (Item d : items.values()) if ("running".equals(d.status)) start(d);
+        runQueue();
+        changed();
     }
 
     // ---- Requests from the page ------------------------------------------------------------
@@ -84,8 +97,9 @@ final class Downloads {
             Uri u = Uri.parse("https://local" + path);
             String p = u.getPath() == null ? "" : u.getPath();
             if (p.equals("/__imdb/settings")) out = settings();
-            else if (p.startsWith("/__imdb/downloads/")) out = downloads(p.substring("/__imdb/downloads/".length()), u);
+            else if (p.startsWith("/__imdb/downloads/")) out = downloads(p.substring("/__imdb/downloads/".length()), u, body);
             else if (p.equals("/__imdb/local/for-download")) out = forDownload(u.getQueryParameter("id"));
+            else if (p.startsWith("/__imdb/local/")) out = local(p.substring("/__imdb/local/".length()), u);
             else throw new Failure(404, "Not available on Android TV yet.");
         } catch (Failure f) {
             status = f.status;
@@ -117,11 +131,14 @@ final class Downloads {
         }
     }
 
-    private Object downloads(String op, Uri u) throws Exception {
+    private Object downloads(String op, Uri u, String body) throws Exception {
         String id = u.getQueryParameter("id");
         switch (op) {
             case "list": return list();
-            case "status": return new JSONObject().put("player", new JSONObject().put("state", "none")).put("downloads", new JSONArray()).put("queued", 0);
+            case "status": return new JSONObject().put("player", new JSONObject().put("state", "none")).put("downloads", new JSONArray()).put("queued", queuedCount());
+            case "season": return season(body);
+            case "queue-pause": case "queue-resume": case "queue-cancel": case "queue-remove":
+                return queueOp(op, u.getQueryParameter("group"), u.getQueryParameter("index"));
             case "player": return new JSONObject().put("success", true);   // only the Mac's menu bar icon uses it
             case "add": return add(u.getQueryParameter("url"));
             case "pause": return pause(id);
@@ -149,7 +166,7 @@ final class Downloads {
             arr.put(o);
         }
         return new JSONObject().put("chosen", !dir.isEmpty()).put("dir", dir).put("dirLabel", label(dir))
-                .put("items", arr).put("queue", new JSONArray()).put("started", new JSONObject());
+                .put("items", arr).put("queue", queueSummary()).put("started", queueTitles());
     }
 
     private static JSONObject json(Item d) throws JSONException {
@@ -171,6 +188,7 @@ final class Downloads {
         synchronized (this) { items.put(d.id, d); }
         save();
         start(d);
+        changed();
         synchronized (this) { return json(d); }
     }
 
@@ -181,6 +199,7 @@ final class Downloads {
         }
         hangUp(d);
         save();
+        changed();
         return new JSONObject().put("success", true);
     }
 
@@ -193,6 +212,7 @@ final class Downloads {
         }
         save();
         start(d);
+        changed();
         return new JSONObject().put("success", true);
     }
 
@@ -210,6 +230,8 @@ final class Downloads {
             // The download's thread may still be writing for a moment.
             new Thread(() -> { SystemClock.sleep(500); if (f.exists() && !f.delete()) Log.w(TAG, "Couldn't delete " + f); }, "delete-download").start();
         }
+        runQueue();
+        changed();
         return new JSONObject().put("success", true);
     }
 
@@ -223,6 +245,259 @@ final class Downloads {
         Item d = find(id);
         if (d.file == null || !new File(d.file).exists()) throw new Failure(404, "Couldn't find the file: it was moved or deleted.");
         return new JSONObject().put("url", Uri.fromFile(new File(d.file)).toString()).put("name", new File(d.file).getName());
+    }
+
+    // ---- The Library's Local files ------------------------------------------------------------
+    // Videos in the downloads folder and the folders the user added, played from the file itself.
+
+    private static final Pattern VIDEO = Pattern.compile("(?i).*\\.(mp4|m4v|mkv|webm|mov|avi|wmv|flv|ts|m2ts|mpg|mpeg|ogv|3gp)$");
+    private static final int MAX_LOCAL_FILES = 5000;
+
+    private Object local(String op, Uri u) throws Exception {
+        switch (op) {
+            case "list": return localList();
+            case "add-folder": {
+                String path = u.getQueryParameter("path");
+                if (driveOf(path) == null || !new File(path).isDirectory()) throw new Failure(400, "That folder isn't there any more.");
+                synchronized (this) { localFolders.remove(path); localFolders.add(path); }
+                save();
+                return new JSONObject().put("success", true);
+            }
+            case "remove-folder": {
+                synchronized (this) { localFolders.remove(u.getQueryParameter("path")); }
+                save();
+                return new JSONObject().put("success", true);
+            }
+            case "delete": return deleteLocal(u.getQueryParameter("id"));
+            default: throw new Failure(404, "Not available on Android TV.");
+        }
+    }
+
+    private JSONObject localList() throws Exception {
+        List<String[]> folders = new ArrayList<>();        // path, "downloads" or ""
+        java.util.Set<String> unfinished = new java.util.HashSet<>();
+        synchronized (this) {
+            if (!dir.isEmpty()) folders.add(new String[] { dir, "downloads" });
+            for (String f : localFolders) if (!f.equals(dir)) folders.add(new String[] { f, "" });
+            for (Item d : items.values()) if (!"finished".equals(d.status) && d.file != null) unfinished.add(d.file);
+        }
+        JSONArray folderArr = new JSONArray(), files = new JSONArray();
+        Map<String, File> found = new LinkedHashMap<>();
+        for (String[] folder : folders) {
+            File root = new File(folder[0]);
+            boolean missing = !root.isDirectory();
+            folderArr.put(new JSONObject().put("path", folder[0]).put("downloads", !folder[1].isEmpty())
+                    .put("name", root.getName().isEmpty() ? label(folder[0]) : root.getName()).put("missing", missing));
+            if (missing) continue;
+            List<File> videos = new ArrayList<>();
+            scan(root, 0, videos);
+            for (File f : videos) {
+                if (unfinished.contains(f.getPath())) continue;          // still downloading
+                String id = localId(f.getPath());
+                if (found.containsKey(id)) continue;                     // reached from two folders
+                found.put(id, f);
+                String parent = f.getParent() == null ? "" : f.getParent();
+                String sub = parent.length() > root.getPath().length() ? parent.substring(root.getPath().length() + 1) : "";
+                files.put(new JSONObject().put("id", id).put("name", f.getName()).put("folder", folder[0]).put("sub", sub)
+                        .put("size", f.length()).put("mtime", f.lastModified()).put("url", Uri.fromFile(f).toString()));
+            }
+        }
+        synchronized (this) { localFiles.clear(); localFiles.putAll(found); }
+        return new JSONObject().put("folders", folderArr).put("files", files);
+    }
+
+    /** Video files in a folder and its subfolders (4 levels), hidden ones skipped. */
+    private static void scan(File folder, int depth, List<File> out) {
+        File[] list = folder.listFiles();
+        if (list == null) return;
+        for (File f : list) {
+            if (out.size() >= MAX_LOCAL_FILES) return;
+            if (f.getName().startsWith(".")) continue;
+            if (f.isDirectory()) { if (depth < 4) scan(f, depth + 1, out); }
+            else if (VIDEO.matcher(f.getName()).matches() && f.length() > 0) out.add(f);
+        }
+    }
+
+    private static String localId(String path) {
+        try {
+            byte[] h = java.security.MessageDigest.getInstance("SHA-1").digest(path.getBytes(StandardCharsets.UTF_8));
+            StringBuilder b = new StringBuilder();
+            for (int i = 0; i < 8; i++) b.append(String.format("%02x", h[i]));
+            return b.toString();
+        } catch (Exception e) {
+            return Integer.toHexString(path.hashCode());
+        }
+    }
+
+    /** Deletes a video for good (Android has no Trash; the page asks first), and its finished download. */
+    private JSONObject deleteLocal(String id) throws Exception {
+        File f;
+        synchronized (this) { f = id == null ? null : localFiles.get(id); }
+        if (f == null) { localList(); synchronized (this) { f = id == null ? null : localFiles.get(id); } }
+        if (f == null || !f.exists()) throw new Failure(404, "This video was already moved or deleted.");
+        if (!f.delete()) throw new Failure(500, "Couldn't delete the video.");
+        synchronized (this) {
+            localFiles.remove(id);
+            String path = f.getPath();
+            items.values().removeIf(d -> "finished".equals(d.status) && path.equals(d.file));
+        }
+        save();
+        return new JSONObject().put("success", true);
+    }
+
+    // ---- Season queue --------------------------------------------------------------------------
+
+    private JSONObject season(String body) throws Exception {
+        if (dir.isEmpty()) throw new Failure(409, "Choose a folder for your downloads first.");
+        JSONObject b = new JSONObject(body == null || body.isEmpty() ? "{}" : body);
+        JSONArray eps = b.optJSONArray("episodes");
+        Group g = new Group();
+        for (int i = 0; eps != null && i < eps.length(); i++) {
+            JSONObject e = eps.optJSONObject(i);
+            if (e == null || !e.optString("url").matches("^https?://.*")) continue;
+            Episode ep = new Episode();
+            ep.url = e.optString("url");
+            ep.title = clip(e.optString("title", "Episode"));
+            ep.state = "queued";
+            g.episodes.add(ep);
+        }
+        if (g.episodes.isEmpty()) throw new Failure(400, "No episodes to download.");
+        g.id = Long.toString(System.currentTimeMillis(), 36);
+        g.name = clip(b.optString("name", "Season"));
+        String poster = b.optString("poster", "");
+        g.poster = poster.matches("^https?://.*") ? poster : "";
+        synchronized (this) { queue.add(g); }
+        save();
+        runQueue();
+        changed();
+        return new JSONObject().put("queued", g.episodes.size());
+    }
+
+    private static String clip(String s) { return s.length() > 200 ? s.substring(0, 200) : s; }
+
+    private JSONObject queueOp(String op, String groupId, String index) throws Exception {
+        synchronized (this) {
+            Group g = null;
+            for (Group x : queue) if (x.id.equals(groupId)) g = x;
+            if (g == null) throw new Failure(404, "That season is no longer queued.");
+            if (op.equals("queue-pause")) g.paused = true;
+            if (op.equals("queue-resume")) g.paused = false;
+            // Cancel: drop the episodes still waiting; the one downloading now keeps its own row.
+            if (op.equals("queue-cancel")) for (Episode e : g.episodes) if ("queued".equals(e.state)) e.state = "skipped";
+            if (op.equals("queue-remove")) {
+                try {
+                    Episode e = g.episodes.get(Integer.parseInt(index));
+                    if ("queued".equals(e.state)) e.state = "skipped";
+                } catch (Exception ignored) { }
+            }
+        }
+        save();
+        runQueue();
+        changed();
+        return new JSONObject().put("success", true);
+    }
+
+    /** Starts the next queued episode when no episode the queue started is still running or paused. */
+    private synchronized void runQueue() {
+        if (queue.isEmpty() || dir.isEmpty()) return;
+        boolean active = false;
+        for (Group g : queue) {
+            for (Episode e : g.episodes) {
+                if (!"started".equals(e.state)) continue;
+                Item d = items.get(e.downloadId);
+                if (d != null && ("running".equals(d.status) || "paused".equals(d.status))) active = true;
+                else e.state = "done";
+            }
+        }
+        if (!active) {
+            for (Group g : queue) {
+                if (g.paused) continue;
+                Episode next = null;
+                for (Episode e : g.episodes) if ("queued".equals(e.state)) { next = e; break; }
+                if (next == null) continue;
+                Item existing = null;
+                for (Item d : items.values()) if (d.url.equals(next.url) && !"error".equals(d.status)) existing = d;
+                try {
+                    if (existing == null) existing = items.get(add(next.url).getString("id"));
+                    next.state = "started";
+                    next.downloadId = existing.id;
+                } catch (Exception err) {
+                    Log.w(TAG, "Season queue: " + next.title, err);
+                    next.state = "skipped";
+                }
+                break;
+            }
+        }
+        // Seasons with nothing left to download leave the list.
+        for (int i = queue.size() - 1; i >= 0; i--) {
+            boolean left = false;
+            for (Episode e : queue.get(i).episodes) if ("queued".equals(e.state) || "started".equals(e.state)) left = true;
+            if (!left) queue.remove(i);
+        }
+        save();
+    }
+
+    private synchronized int queuedCount() {
+        int n = 0;
+        for (Group g : queue) if (!g.paused) for (Episode e : g.episodes) if ("queued".equals(e.state)) n++;
+        return n;
+    }
+
+    private synchronized JSONArray queueSummary() throws JSONException {
+        JSONArray arr = new JSONArray();
+        for (Group g : queue) {
+            JSONArray waiting = new JSONArray();
+            int done = 0;
+            for (int i = 0; i < g.episodes.size(); i++) {
+                Episode e = g.episodes.get(i);
+                if ("done".equals(e.state)) done++;
+                if ("queued".equals(e.state)) waiting.put(new JSONObject().put("i", i).put("title", e.title).put("state", e.state));
+            }
+            arr.put(new JSONObject().put("id", g.id).put("name", g.name).put("poster", g.poster).put("paused", g.paused)
+                    .put("total", g.episodes.size()).put("done", done).put("queued", waiting));
+        }
+        return arr;
+    }
+
+    /** Titles of the downloads the queue started (the page doesn't know their ids). */
+    private synchronized JSONObject queueTitles() throws JSONException {
+        JSONObject o = new JSONObject();
+        for (Group g : queue) for (Episode e : g.episodes) {
+            if (e.downloadId != null) o.put(e.downloadId, new JSONObject().put("title", e.title).put("poster", g.poster));
+        }
+        return o;
+    }
+
+    // ---- Running after the app is closed ----------------------------------------------------
+
+    /** True while something is downloading or a season is waiting for its next episode. */
+    synchronized boolean busy() {
+        for (Item d : items.values()) if ("running".equals(d.status)) return true;
+        return queuedCount() > 0;
+    }
+
+    /** One line for the notification: "Sintel.mp4 · 45%" or "3 downloads · 45%". */
+    synchronized String summary() {
+        int n = 0;
+        long done = 0, total = 0;
+        String name = "";
+        for (Item d : items.values()) {
+            if (!"running".equals(d.status)) continue;
+            n++;
+            done += d.downloaded;
+            total += d.total;
+            name = d.name != null ? d.name : "Video";
+        }
+        String pct = total > 0 ? " · " + (done * 100 / total) + "%" : "";
+        int waiting = queuedCount();
+        String more = waiting > 0 ? " · " + waiting + (waiting == 1 ? " episode" : " episodes") + " waiting" : "";
+        if (n == 0) return waiting > 0 ? "Waiting to start the next episode" + more : "Done";
+        return (n == 1 ? name : n + " downloads") + pct + more;
+    }
+
+    /** Starts the service that keeps downloads going after the app's screen closes. */
+    private void changed() {
+        if (busy()) DownloadService.start(context);
     }
 
     // ---- Downloading -------------------------------------------------------------------------
@@ -316,6 +591,8 @@ final class Downloads {
                 d.speed = 0;
             }
             save();
+            runQueue();
+            changed();
         }
     }
 
@@ -334,6 +611,8 @@ final class Downloads {
             d.speed = 0;
         }
         save();
+        runQueue();
+        changed();
     }
 
     /** The video's file name: for a torrent, from Stremio's server; otherwise from the link. */
@@ -522,9 +801,44 @@ final class Downloads {
                 if ("finished".equals(d.status)) d.downloaded = d.total;
                 items.put(d.id, d);
             }
+            JSONArray lf = o.optJSONArray("localFolders");
+            for (int i = 0; lf != null && i < lf.length(); i++) localFolders.add(lf.getString(i));
+            JSONArray q = o.optJSONArray("queue");
+            for (int i = 0; q != null && i < q.length(); i++) {
+                JSONObject j = q.getJSONObject(i);
+                Group g = new Group();
+                g.id = j.getString("id");
+                g.name = j.optString("name");
+                g.poster = j.optString("poster");
+                g.paused = j.optBoolean("paused");
+                JSONArray eps = j.optJSONArray("episodes");
+                for (int k = 0; eps != null && k < eps.length(); k++) {
+                    JSONObject e = eps.getJSONObject(k);
+                    Episode ep = new Episode();
+                    ep.url = e.getString("url");
+                    ep.title = e.optString("title");
+                    ep.state = e.optString("state", "queued");
+                    ep.downloadId = e.isNull("downloadId") ? null : e.optString("downloadId", null);
+                    g.episodes.add(ep);
+                }
+                queue.add(g);
+            }
         } catch (Exception e) {
             Log.w(TAG, "Couldn't read the downloads list", e);
         }
+    }
+
+    private JSONArray queueJson() throws JSONException {
+        JSONArray arr = new JSONArray();
+        for (Group g : queue) {
+            JSONArray eps = new JSONArray();
+            for (Episode e : g.episodes) {
+                eps.put(new JSONObject().put("url", e.url).put("title", e.title).put("state", e.state)
+                        .put("downloadId", e.downloadId == null ? JSONObject.NULL : e.downloadId));
+            }
+            arr.put(new JSONObject().put("id", g.id).put("name", g.name).put("poster", g.poster).put("paused", g.paused).put("episodes", eps));
+        }
+        return arr;
     }
 
     private synchronized void save() {
@@ -537,7 +851,8 @@ final class Downloads {
             }
             File tmp = new File(stateFile.getPath() + ".tmp");
             try (FileOutputStream out = new FileOutputStream(tmp)) {
-                out.write(new JSONObject().put("dir", dir).put("items", arr).toString().getBytes(StandardCharsets.UTF_8));
+                out.write(new JSONObject().put("dir", dir).put("items", arr).put("queue", queueJson())
+                        .put("localFolders", new JSONArray(localFolders)).toString().getBytes(StandardCharsets.UTF_8));
             }
             if (!tmp.renameTo(stateFile)) Log.w(TAG, "Couldn't save the downloads list");
         } catch (Exception e) {
