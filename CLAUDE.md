@@ -35,3 +35,4 @@ The mod is meant to run on several platforms (Mac now, Android TV next). See `do
 1. **Page scripts are shared** (`web/`): one copy for every platform. If something only works on one platform, check for it at runtime instead of copying the file.
 2. **Helper code is shared** (`helper/server.js`); anything tied to one system (paths, Finder, Trash, folder picker, process lookups, sign-in storage) goes in `helper/platform/<name>.js` with the same exports for every platform.
 3. **Build, install and native code** go in `platforms/<name>/`. The repo's `./install.sh` only picks the platform.
+4. **Keep `docs/PLATFORMS.md` current.** When a feature is built, tested, changed or removed on any platform, update its row in the same commit. Mark ✅ only for what was actually tested on that platform.

@@ -142,8 +142,15 @@ final class ShellBridge implements MPVLib.EventObserver {
     }
 
     private void observe(String name) {
+        boolean first;
         synchronized (observed) {
-            if (!observed.add(name)) return;
+            first = observed.add(name);
+        }
+        // Every new player on the page asks again, and waits for some values (mpv-version) before
+        // it loads. mpv only reports a value when it changes, so send the current one right away.
+        if (!first) {
+            sendCurrent(name);
+            return;
         }
         int format;
         if (DOUBLES.contains(name)) format = MPVLib.MPV_FORMAT_DOUBLE;
@@ -151,6 +158,24 @@ final class ShellBridge implements MPVLib.EventObserver {
         else if (OBJECTS.contains(name)) format = MPVLib.MPV_FORMAT_NONE;
         else format = MPVLib.MPV_FORMAT_STRING;
         MPVLib.observeProperty(name, format);
+    }
+
+    private void sendCurrent(String name) {
+        try {
+            if (DOUBLES.contains(name)) {
+                Double v = MPVLib.getPropertyDouble(name);
+                propChange(name, v == null ? JSONObject.NULL : v);
+            } else if (FLAGS.contains(name)) {
+                Boolean v = MPVLib.getPropertyBoolean(name);
+                propChange(name, v == null ? JSONObject.NULL : v);
+            } else if (OBJECTS.contains(name)) {
+                eventProperty(name);
+            } else {
+                eventProperty(name, MPVLib.getPropertyString(name));
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Couldn't read " + name, e);
+        }
     }
 
     // ---- mpv → page -------------------------------------------------------------

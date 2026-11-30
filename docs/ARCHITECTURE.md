@@ -19,7 +19,7 @@ platforms/
   mac/                   The Mac app: build.sh, install.sh and its native parts (scripts/)
   android-tv/            The Android TV app (prototype): WebView + libmpv, see its README
 install.sh               Runs the right platform's installer (only Mac today)
-docs/                    This file, images and media for the README
+docs/                    This file, PLATFORMS.md (which features work on which platform), images and media for the README
 demo/                    Scripts that make the README demo video
 build/                   Build output (not in git)
 ```
