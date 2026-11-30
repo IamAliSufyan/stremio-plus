@@ -2,6 +2,7 @@ package io.github.iamalisufyan.stremioplus.tv;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.graphics.Color;
@@ -20,6 +21,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.Toast;
 
 import java.io.IOException;
 import java.net.HttpURLConnection;
@@ -74,6 +76,19 @@ public class MainActivity extends Activity {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 return patcher.intercept(request);
+            }
+
+            // Only Stremio's web app runs in this app. Links to other sites (Plex, IMDb, trailers on
+            // the web...) open in another app on the TV, the way Stremio's own apps hand them off.
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                if (PagePatcher.HOST.equals(request.getUrl().getHost())) return false;
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, request.getUrl()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                } catch (ActivityNotFoundException e) {
+                    Toast.makeText(MainActivity.this, "No app on this TV can open this link.", Toast.LENGTH_LONG).show();
+                }
+                return true;
             }
         });
         // Stremio's service worker would serve the page from its cache, without our scripts.
