@@ -7,7 +7,7 @@ demo/video/.hyperframes/
 demo/video/.thumbnails/
 demo/video/renders/
 demo/video/assets/
-# Private: personal notes and secrets never go in this public repo (see CLAUDE.md, Privacy rule)
+# Private: personal notes and secrets never go in this public repo (see the local CLAUDE.md, Privacy rule)
 TODO.md
 local.properties
 .env
@@ -16,3 +16,8 @@ local.properties
 *.jks
 adbkey
 adbkey.pub
+# Development notes: kept on the developer's Mac, not published while the work is in
+# progress. Public docs (README.md, docs/ARCHITECTURE.md) get a platform's details when it ships.
+CLAUDE.md
+docs/PLATFORMS.md
+platforms/android-tv/README.md

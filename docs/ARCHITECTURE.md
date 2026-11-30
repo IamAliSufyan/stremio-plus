@@ -1,6 +1,6 @@
 # How the code is organised
 
-Stremio Plus is built to run on more than one platform. Today there's the Mac app and an Android TV prototype; Windows, Android phones and iPhone may follow. Code that every platform can use lives in one place; code that only works on one platform lives in that platform's folder.
+Stremio Plus is built so it can run on more than one platform. Code that every platform can use lives in one place; code that only works on one platform lives in that platform's folder.
 
 ```
 web/                     Shared: the scripts added to Stremio's web page, on every platform
@@ -17,9 +17,9 @@ helper/                  Shared: the local helper the page talks to (Node.js, bu
                          plain Stremio's sign-in in WebKit storage, finding Stremio's processes
 platforms/
   mac/                   The Mac app: build.sh, install.sh and its native parts (scripts/)
-  android-tv/            The Android TV app (prototype): WebView + libmpv, see its README
+  android-tv/            The Android TV app (in development): WebView + libmpv
 install.sh               Runs the right platform's installer (only Mac today)
-docs/                    This file, PLATFORMS.md (which features work on which platform), images and media for the README
+docs/                    This file, and images and media for the README
 demo/                    Scripts that make the README demo video
 build/                   Build output (not in git)
 ```
