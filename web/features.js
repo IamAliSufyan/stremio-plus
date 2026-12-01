@@ -1188,7 +1188,8 @@
   // player, with the title's details, subtitles and watch progress when it was recognised.
 
   var LOCAL_KEY = 'imdbmod.localFiles';            // '1' while the Local files view is on
-  var LOCAL_META_KEY = 'imdbmod.localMeta';        // file name -> Cinemeta match (0 = none found)
+  var LOCAL_META_KEY = 'imdbmod.localMeta2';       // file name -> Cinemeta match (0 = none found); "2": stricter matching, so guesses are made again
+  try { localStorage.removeItem('imdbmod.localMeta'); } catch (e) {}
   var CINEMETA = 'https://v3-cinemeta.strem.io';
   var localOn = localStorage.getItem(LOCAL_KEY) === '1';
   var localMeta = {};
@@ -1221,6 +1222,12 @@
       season: ep ? +ep[1] : 0, episode: ep ? +ep[2] : 0,
     };
   }
+  // "Spider-Man: No Way Home" and "spider man no way home", "Amélie" and "Amelie" are the same title.
+  function titleKey(s) {
+    return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+      .replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim().replace(/^(the|a|an) /, '');
+  }
+  function sameTitle(a, b) { var k = titleKey(a); return !!k && k === titleKey(b); }
   function guessFor(file) {
     var g = parseVideoName(file.name);
     // A generic file name ("S01E02.mkv", "video.mp4"): the folder it's in may have the title.
@@ -1256,8 +1263,10 @@
     return fetch(CINEMETA + '/catalog/' + type + '/top/search=' + encodeURIComponent(g.title) + '.json')
       .then(function (r) { return r.json(); })
       .then(function (body) {
-        var metas = (body && body.metas) || [];
-        var m = (g.year && metas.filter(function (x) { return parseInt(x.releaseInfo || x.year, 10) === g.year; })[0]) || metas[0];
+        // Cinemeta's search is loose ("Sintel" finds "SinÉl" first), so only a title with the
+        // same name counts; the year, when the file has one, picks between remakes.
+        var same = ((body && body.metas) || []).filter(function (x) { return x && sameTitle(x.name, g.title); });
+        var m = (g.year && same.filter(function (x) { return parseInt(x.releaseInfo || x.year, 10) === g.year; })[0]) || same[0];
         localMeta[f.name] = m && /^tt\d+$/.test(m.id)
           ? { id: m.id, type: type, name: m.name, poster: m.poster || '', season: g.season, episode: g.episode } : 0;
         try { localStorage.setItem(LOCAL_META_KEY, JSON.stringify(localMeta)); } catch (e) {}
