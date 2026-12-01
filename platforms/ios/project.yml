@@ -27,6 +27,10 @@ targets:
     dependencies:
       - package: MPVKit
         product: MPVKit
+      # nodejs-mobile, which runs Stremio's server.js (scripts/fetch-deps.sh downloads it).
+      - framework: Vendor/NodeMobile.xcframework
+        embed: true
+        codeSign: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.iamalisufyan.stremioplus

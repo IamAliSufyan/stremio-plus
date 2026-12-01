@@ -23,6 +23,25 @@
     });
   };
 
+  // The app starts Stremio's streaming server (127.0.0.1:11470) when it opens, which takes a few
+  // seconds (longer the first time, when it downloads it). While it's the selected server and
+  // Stremio still thinks it's offline, ask Stremio to check again once it answers.
+  var LOCAL_SERVER = 'http://127.0.0.1:11470/';
+  var lastReload = 0;
+  setInterval(function () {
+    var core = window.core;
+    if (!core || typeof core.getState !== 'function' || Date.now() - lastReload < 5000) return;
+    Promise.resolve(core.getState('streaming_server')).then(function (state) {
+      if (!state || !state.selected || state.selected.transportUrl !== LOCAL_SERVER) return;
+      if (!state.settings || state.settings.type !== 'Err') return;
+      return fetch(LOCAL_SERVER + 'settings', { cache: 'no-store' }).then(function (r) {
+        if (!r.ok) return;
+        lastReload = Date.now();
+        core.dispatch({ action: 'StreamingServer', args: { action: 'Reload' } });
+      }, function () {});
+    }).catch(function () {});
+  }, 2000);
+
   // Tells the shared page scripts (web/) which platform this is and what it can't do.
   window.imdbmodHost = {
     platform: 'ios',

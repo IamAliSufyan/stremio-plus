@@ -6,6 +6,10 @@ import SwiftUI
 /// (the repo's web/ folder) added, the same way the Mac and Android TV apps do.
 @main
 struct StremioPlusApp: App {
+    init() {
+        StreamingServer.start()                    // Stremio's own streaming server, on the phone
+    }
+
     var body: some Scene {
         WindowGroup {
             StremioWebView()
