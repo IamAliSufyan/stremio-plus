@@ -14,7 +14,7 @@ final class PagePatcher: NSObject, WKURLSchemeHandler {
     static let home = URL(string: "\(scheme)://web/")!
     static let upstream = "https://web.stremio.com"
 
-    private let version: String = {
+    static let version: String = {
         let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
         return "\(v) (iOS prototype)"
     }()
@@ -30,7 +30,7 @@ final class PagePatcher: NSObject, WKURLSchemeHandler {
         case "/__imdb/mod.js":
             return reply(task, url, "application/javascript", script("mod") + "\n" + script("downloads") + "\n" + script("features"))
         case "/__imdb/settings":
-            return reply(task, url, "application/json", #"{"version":\#(quote(version)),"downloadsDir":""}"#)
+            return reply(task, url, "application/json", #"{"version":\#(quote(Self.version)),"downloadsDir":""}"#)
         case "/__imdb/carry-login":
             return reply(task, url, "application/json", #"{"items":null}"#)
         default: break

@@ -9,6 +9,11 @@ settings:
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.0"
+packages:
+  # libmpv for iOS. The LGPL build (no GPL-only parts), so the app can stay MIT.
+  MPVKit:
+    url: https://github.com/mpvkit/MPVKit
+    exactVersion: "0.41.0"
 targets:
   StremioPlus:
     type: application
@@ -19,6 +24,9 @@ targets:
       - path: ../../web
         buildPhase: resources
         type: folder
+    dependencies:
+      - package: MPVKit
+        product: MPVKit
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.iamalisufyan.stremioplus

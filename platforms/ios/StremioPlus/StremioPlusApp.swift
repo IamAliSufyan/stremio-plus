@@ -9,6 +9,7 @@ struct StremioPlusApp: App {
     var body: some Scene {
         WindowGroup {
             StremioWebView()
+                .ignoresSafeArea()                 // ShellView keeps the page inside the safe area itself
                 .background(Color("LaunchBackground"))
                 .preferredColorScheme(.dark)
         }
