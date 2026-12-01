@@ -135,7 +135,16 @@
     '.imdbmod-menu-option { display: flex; align-items: center; height: 3rem; padding: 1rem; color: var(--foreground-color-primary, var(--primary-foreground-color)); cursor: pointer; outline: none; white-space: nowrap; }',
     '.imdbmod-menu-option span { flex: 1; }',
     '.imdbmod-menu-option i { flex: none; width: .5rem; height: .5rem; margin-left: 1rem; border-radius: 100%; background-color: var(--action-background-color, var(--secondary-accent-color)); }',
-    '.imdbmod-menu-option:hover, .imdbmod-menu-option:focus-visible { background-color: rgba(255,255,255,.15); }'
+    '.imdbmod-menu-option:hover, .imdbmod-menu-option:focus-visible { background-color: rgba(255,255,255,.15); }',
+    // Phones: the bar is one row that scrolls sideways, like Stremio's own chips; an open list is
+    // placed over the page under its button (see placeMenuList), so the scrolling row doesn't cut it off.
+    '@media (max-width: 640px) {',
+    '  .imdbmod-libbar { flex-wrap: nowrap; overflow-x: auto !important; scrollbar-width: none; gap: 1rem; }',
+    '  .imdbmod-libbar::-webkit-scrollbar { display: none; }',
+    '  .imdbmod-libbar > * { flex: none; }',
+    '  .imdbmod-libbar .imdbmod-menu { min-width: 0; }',
+    '  .imdbmod-libbar .imdbmod-menu-list { position: fixed; width: auto; z-index: 1000; }',
+    '}'
   ].join('\n');
   document.documentElement.appendChild(style);
 
@@ -200,6 +209,17 @@
     if (open) { e.stopPropagation(); closeMenus(); open.querySelector('.imdbmod-menu-button').focus(); }   // keep the remote's place
   }, true);
 
+  // A list placed over the page (phones, see the CSS): put it under its button, inside the screen.
+  function placeMenuList(menu) {
+    var list = menu.querySelector('.imdbmod-menu-list');
+    if (!list || getComputedStyle(list).position !== 'fixed') return;
+    var r = menu.getBoundingClientRect();
+    list.style.minWidth = Math.max(r.width, 176) + 'px';
+    list.style.top = r.bottom + 'px';
+    list.style.left = Math.max(8, Math.min(r.left, window.innerWidth - list.offsetWidth - 8)) + 'px';
+    list.style.maxHeight = Math.max(160, window.innerHeight - r.bottom - 16) + 'px';
+  }
+
   function addLibraryBar() {
     var box = document.querySelector('[class*="library-content"] > [class*="selectable-inputs-container"]');
     if (!box) return;
@@ -236,6 +256,7 @@
           closeMenus(menu);
           menu.classList.toggle('imdbmod-open', open);
           menu.querySelector('.imdbmod-menu-button').setAttribute('aria-expanded', String(open));
+          if (open) placeMenuList(menu);
           var sel = open && menu.querySelector('[aria-selected="true"]');
           if (sel) sel.focus();
         }
@@ -245,6 +266,7 @@
         var target = e.target.closest('.imdbmod-menu-button, .imdbmod-menu-option, [data-lib="sort"]');
         if (target) { e.preventDefault(); target.click(); }
       });
+      bar.addEventListener('scroll', function () { closeMenus(); }, { passive: true });   // a placed list would stay behind
       box.appendChild(bar);
     }
     bar.classList.toggle('imdbmod-libbar-nofilters', !on('libraryFilters'));
@@ -316,8 +338,14 @@
     button.classList.toggle('on', sortOn);
   }
 
+  // On a phone Stremio swaps the filter row for a short bar (the catalog's name and a
+  // Filters button); our buttons go in that bar, before Filters, as icons only.
+  function mobileFilterButton(bar) {
+    return bar.matches('[class*="mobile-filters-"]') ? bar.querySelector(':scope > [class*="mobile-filter-button-"]') : null;
+  }
   function addButton() {
-    var bar = document.querySelector('[class*="selectable-inputs-container"] > [class*="selectable-inputs-"]');
+    var bar = document.querySelector('[class*="selectable-inputs-container"] > [class*="selectable-inputs-"]') ||
+      document.querySelector('[class*="discover-content"] [class*="selectable-inputs-container"] > [class*="mobile-filters-"]');
     if (!bar) return;
     var oldSort = bar.querySelector('.imdbmod-sort:not(.imdbmod-watched)');
     var oldWatched = bar.querySelector('.imdbmod-watched');
@@ -329,7 +357,14 @@
     // our buttons show only their icons, so nothing is pushed out of sight.
     var box = bar.parentElement;
     bar.classList.remove('imdbmod-compact');
-    if (box && box.scrollWidth > box.clientWidth + 1) bar.classList.add('imdbmod-compact');
+    var filters = mobileFilterButton(bar);
+    if (filters || (box && box.scrollWidth > box.clientWidth + 1)) bar.classList.add('imdbmod-compact');
+    if (filters) {                                        // same size and shape as Stremio's Filters button
+      var fs = getComputedStyle(filters);
+      bar.querySelectorAll(':scope > .imdbmod-sort').forEach(function (b) {
+        b.style.height = fs.height; b.style.padding = fs.padding; b.style.borderRadius = fs.borderRadius; b.style.marginLeft = '0';
+      });
+    }
   }
   function addSortButton(bar) {
     var button = document.createElement('div');
@@ -346,7 +381,7 @@
     });
     renderButton(button);
     var watchedButton = bar.querySelector('.imdbmod-watched');
-    bar.insertBefore(button, watchedButton);              // keep the order: Sort, then Hide watched
+    bar.insertBefore(button, watchedButton || mobileFilterButton(bar));   // keep the order: Sort, Hide watched, (Filters)
   }
   function addWatchedButton(bar) {
     var watched = document.createElement('div');
@@ -361,7 +396,7 @@
     });
     watched.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); watched.click(); } });
     renderWatchedButton(watched);
-    bar.appendChild(watched);
+    bar.insertBefore(watched, mobileFilterButton(bar));
   }
 
   // When the filter hides most of a page, ask Stremio for the next one (it loads

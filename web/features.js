@@ -299,7 +299,9 @@
     var old = document.querySelector('.imdbmod-similar-row');
     // Stremio's title page: an inner block with the logo, facts, description, Genres /
     // Cast links and buttons, inside an outer block that scrolls.
-    var links = route && document.querySelector('[class*="hero-"] > [class*="hero-"] > [class*="links-"]');
+    // On a phone the block has no Genres / Cast links; its action buttons are the last part.
+    var links = route && (document.querySelector('[class*="hero-"] > [class*="hero-"] > [class*="links-"]') ||
+      document.querySelector('[class*="hero-"] > [class*="hero-"] > [class*="actions-"]'));
     var inner = links && links.parentElement;
     var outer = inner && inner.parentElement;
     var C = outer && on('similar') && findStremioClasses();
@@ -740,6 +742,7 @@
     '.imdbmod-rows-list li.imdbmod-off .imdbmod-rows-name { opacity: .4; }',
     // More like this row: Stremio's Board row and poster classes, scrolling sideways
     '.imdbmod-similar-row { flex: none; margin: 2rem -1rem 1rem; }',
+    '@media (max-width: 640px) { .imdbmod-similar-row { margin: 1.5rem 0 1rem; } }',   // phones: line up with the sources list
     '.imdbmod-similar-frame { position: relative; }',
     '.imdbmod-similar-row .imdbmod-similar-track.imdbmod-similar-track { overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; scrollbar-width: none; overscroll-behavior-x: contain; }',
     '.imdbmod-similar-track::-webkit-scrollbar { display: none; }',
@@ -782,6 +785,8 @@
     '.imdbmod-local { flex: 1; min-height: 0; display: flex; flex-direction: column; }',
     '.imdbmod-local-folders { display: flex; flex-wrap: wrap; gap: 1rem; padding: 0 1.5rem 1rem; }',
     '.imdbmod-local-folders .imdbmod-sort { margin-left: 0; }',
+    // Phones: one row that scrolls sideways, like Stremio's own chips, instead of a stack of rows.
+    '@media (max-width: 640px) { .imdbmod-local-folders { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } .imdbmod-local-folders::-webkit-scrollbar { display: none; } }',
     '.imdbmod-local-folders svg { width: 1.2rem; height: 1.2rem; flex: none; }',
     '.imdbmod-local-folder { cursor: default; padding-right: .75rem; }',
     '.imdbmod-local-folder span { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; }',
@@ -827,9 +832,15 @@
   ];
   var helperSettings = null;                        // { version, downloadsDir, menuBarIcon } from the helper
 
+  // On a phone Stremio's Settings is a list (a "hub") that it shows for any address it doesn't
+  // know, so our pages there live at the Interface page's address: #/settings/interface?plus=...
   function settingsPage() {
-    var m = /^#\/settings\/([\w-]+)/.exec(location.hash);
+    var m = /^#\/settings\/interface\?(?:.*&)?plus=([\w-]+)/.exec(location.hash) || /^#\/settings\/([\w-]+)/.exec(location.hash);
     return m && SETTINGS_PAGES[m[1]] ? m[1] : '';
+  }
+  function hostName() {
+    var p = window.imdbmodHost && window.imdbmodHost.platform;
+    return p === 'ios' ? 'iPhone' : p ? 'TV' : 'Mac';
   }
 
   var settingsClasses = null;
@@ -846,8 +857,9 @@
       var m = el && new RegExp('(?:^|\\s)(' + prefix + '-[\\w-]{5})(?=\\s|$)').exec(el.className);
       return m ? m[1] : '';
     }
-    if (!item) return null;
-    var navC = {
+    if (!item && nav) return null;
+    var anyButton = document.querySelector('[class*="settings-content"] [class*="button-container-"]');
+    var navC = !item ? { button: cls(anyButton, 'button-container') } : {
       group: cls(group, 'group'), groupLabel: cls(group.querySelector('[class*="label-"]'), 'label'),
       item: cls(item, 'item'), itemLabel: cls(item.querySelector('[class*="item-label-"]'), 'item-label'),
       itemIcon: item.querySelector('svg') ? item.querySelector('svg').getAttribute('class') : '',
@@ -855,7 +867,7 @@
       selected: cls(nav && nav.querySelector('a[aria-current="page"]'), 'selected'),
     };
     // The page parts are only on Stremio's Interface page (shown under our addresses too).
-    if (!(page && row && toggle && navC.selected)) return navC;
+    if (!(page && row && toggle && (navC.selected || !nav))) return navC;
     var text = row.querySelector('[class*="text-"]');
     var C = Object.assign(navC, {
       pageContainer: cls(page, 'page-container'), page: cls(page.firstElementChild, 'page'),
@@ -921,7 +933,7 @@
   function settingsHtml(C, which) {
     var hs = helperSettings || {};
     var head = '<div class="' + C.head + '"><h1 class="' + C.h1 + '">' + (which === 'stremio-plus' ? 'Stremio Plus' : 'About Stremio Plus') + '</h1>' +
-      (which === 'stremio-plus' && C.scope ? '<p class="' + C.scope + '">' + (syncAccount() ? 'Synced with your Stremio account' : 'Saved on this ' + (window.imdbmodHost ? 'TV' : 'Mac')) + '</p>' : '') + '</div>';
+      (which === 'stremio-plus' && C.scope ? '<p class="' + C.scope + '">' + (syncAccount() ? 'Synced with your Stremio account' : 'Saved on this ' + hostName()) + '</p>' : '') + '</div>';
     if (which === 'stremio-plus') {
       var supports = window.imdbmodSupports || function () { return true; };
       var groups = FEATURE_GROUPS.map(function (g) {
@@ -955,16 +967,47 @@
       .then(function (d) { if (d && 'version' in d) helperSettings = d; schedule(); }, function () {});
   }
 
+  // Phone: a "Stremio Plus" card in Stremio's settings list, made from its own rows.
+  function addHubGroup() {
+    var hub = document.querySelector('[class*="settings-content"] [class*="hub-"]');
+    if (!hub || hub.querySelector('.imdbmod-hub-card')) return;
+    var sampleRow = hub.querySelector(':scope > div[class*="card-"] > a[class*="row-"][data-page]');
+    var label = hub.querySelector(':scope > [class*="label-"]');
+    var firstCard = sampleRow && sampleRow.parentElement;
+    if (!label || !firstCard) return;
+    var ourLabel = label.cloneNode(false);
+    ourLabel.textContent = 'Stremio Plus';
+    ourLabel.classList.add('imdbmod-hub-label');
+    var card = firstCard.cloneNode(false);
+    card.classList.add('imdbmod-hub-card');
+    [['stremio-plus', 'Features', 'Ratings, filters, downloads', PLUS_MENU_ICON], ['stremio-plus-about', 'About', 'Version, links', INFO_MENU_ICON]].forEach(function (p) {
+      var row = sampleRow.cloneNode(true);
+      row.setAttribute('href', '#/settings/interface?plus=' + p[0]);
+      row.setAttribute('title', p[1]);
+      row.setAttribute('data-page', p[0]);
+      var icon = row.querySelector('svg');
+      icon.outerHTML = p[3].replace('<svg', '<svg class="' + icon.getAttribute('class') + '"');
+      var texts = row.querySelectorAll('[class*="text-"] > div');
+      if (texts[0]) texts[0].textContent = p[1];
+      if (texts[1]) texts[1].textContent = p[2];
+      card.appendChild(row);
+    });
+    hub.insertBefore(card, firstCard.nextSibling);
+    hub.insertBefore(ourLabel, card);
+  }
+
   function addSettings() {
     var nav = document.querySelector('nav[class*="menu-"]');
     var ours = document.querySelector('.imdbmod-settings-group');
-    if (!/^#\/settings/.test(location.hash) || !nav) {
+    if (/^#\/settings/.test(location.hash) && !nav) addHubGroup();
+    var phonePage = !nav && settingsPage() && document.querySelector('[class*="settings-content"] [class*="pane-"] [class*="page-container-"]:not(.imdbmod-settings-page)');
+    if (!/^#\/settings/.test(location.hash) || !nav && !phonePage) {
       document.documentElement.classList.remove('imdbmod-settings-on');
       return;
     }
     var C = findSettingsClasses();
-    if (!C || !C.selected && !settingsClasses) return;
-    if (!ours || ours.parentElement !== nav) {
+    if (!C || nav && !C.selected && !settingsClasses) return;
+    if (nav && (!ours || ours.parentElement !== nav)) {
       if (ours) ours.remove();
       ours = document.createElement('div');
       ours.className = C.group + ' imdbmod-settings-group';
@@ -979,12 +1022,12 @@
     var which = settingsPage();
     document.documentElement.classList.toggle('imdbmod-settings-on', !!which);
     // Selected item: ours on our pages, Stremio's own otherwise.
-    ours.querySelectorAll('a[data-page]').forEach(function (a) {
+    if (nav) ours.querySelectorAll('a[data-page]').forEach(function (a) {
       var sel = a.getAttribute('data-page') === which;
       a.classList.toggle(C.selected, sel);
       if (sel) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
-    nav.querySelectorAll('a[aria-current="page"]:not([data-page])').forEach(function (a) {
+    if (nav) nav.querySelectorAll('a[aria-current="page"]:not([data-page])').forEach(function (a) {
       if (!which) return;
       a.classList.remove(C.selected);
       a.removeAttribute('aria-current');
@@ -1005,6 +1048,9 @@
       pane.appendChild(page);
     }
     var html = settingsHtml(C, which);
+    // Phone: Stremio's own "< Settings" link at the top, as on its other settings pages.
+    var back = !nav && pane.querySelector('[class*="page-container-"]:not(.imdbmod-settings-page) a[class*="back-"]');
+    if (back) html = back.outerHTML + html;
     var inner = page.firstElementChild;
     if (inner.getAttribute('data-html') !== html) {
       // Rebuilding drops the focused switch; put focus back on it so the remote keeps working.
