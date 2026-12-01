@@ -48,5 +48,10 @@
     // Downloads always go to the app's own folder (Files › On My iPhone › Stremio Plus), and a
     // torrent download pauses while the app is closed, so no folder picker and no "keeps going" note.
     unsupported: ['menuBarIcon', 'carryLogin', 'showInFolder', 'trash', 'chooseFolder', 'backgroundDownloads'],
+    // The player's back and forward 10 s buttons (features.js): straight to mpv, the way Stremio's
+    // page sends its own player commands.
+    seek: function (seconds) {
+      window.chrome.webview.postMessage({ type: 6, args: ['mpv-command', ['seek', String(seconds), 'relative']] });
+    },
   };
 })();

@@ -1625,6 +1625,169 @@
     localApi('reveal?id=' + encodeURIComponent(link.getAttribute('data-file')), 'POST');
   }, true);
 
+  // ---- iPhone app: tab bar and profile ---------------------------------------------
+  // Stremio's phone layout, made to feel like an iPhone app: the page runs behind the status
+  // bar and the home bar (the app shows it edge to edge), the tab bar is see-through glass over
+  // the content, and the profile picture is the last tab. Its menu also holds Calendar, which
+  // leaves the tab bar. Downloads takes the profile's place at the top (downloads.js).
+
+  var phoneApp = !!(window.imdbmodHost && window.imdbmodHost.platform === 'ios');
+  if (phoneApp) document.documentElement.classList.add('imdbmod-phone-app');
+  var PHONE = '@media (max-width: 640px)';
+
+  function phoneLayout() { return phoneApp && window.matchMedia('(max-width: 640px)').matches; }
+
+  function addProfileTab() {
+    var bar = document.querySelector('[class*="main-nav-bars-container"] > [class*="vertical-nav-bar"]');
+    var toggle = document.querySelector('[class*="horizontal-nav-bar"] [class*="menu-toggle"]');
+    if (!bar || !toggle) return;
+    var tab = bar.querySelector('.imdbmod-profile-tab');
+    if (!tab) {
+      var calendar = bar.querySelector('a[href="#/calendar"]');
+      if (!calendar) return;
+      // A copy of a Stremio tab, so it looks and moves like the others. Stremio hides the last
+      // tab (Settings) on phones, so the new one goes just before it.
+      tab = calendar.cloneNode(true);
+      tab.removeAttribute('href');
+      tab.classList.remove('selected');
+      tab.classList.add('imdbmod-profile-tab');
+      tab.setAttribute('role', 'button');
+      tab.title = 'Profile';
+      var label = tab.querySelector('[class*="label"]');
+      if (label) label.textContent = 'Profile';
+      tab.addEventListener('click', function (e) {
+        e.preventDefault();
+        var t = document.querySelector('[class*="horizontal-nav-bar"] [class*="menu-toggle"]');
+        if (t) t.click();
+      });
+      bar.insertBefore(tab, bar.lastElementChild);
+    }
+    // The picture, kept in step with the profile.
+    var avatar = toggle.querySelector('[class*="avatar"]');
+    var icon = tab.firstElementChild;
+    var src = function (el) { var img = el.querySelector('img'); return img ? img.src : el.style.backgroundImage; };
+    if (avatar && (!icon.classList.contains('imdbmod-profile-avatar') || icon.getAttribute('data-from') !== src(avatar))) {
+      var copy = avatar.cloneNode(true);
+      copy.className = avatar.className + ' imdbmod-profile-avatar';
+      copy.setAttribute('data-from', src(avatar));
+      // Stremio loads it lazily, which never happens for the hidden profile button's copy, and a
+      // picture that doesn't load gets Stremio's default one (as in the profile menu).
+      copy.querySelectorAll('img').forEach(function (img) {
+        img.loading = 'eager';
+        img.onerror = function () { img.onerror = null; img.src = new URL('images/default_avatar.png', location.href).href; };
+        img.src = img.src;
+      });
+      tab.replaceChild(copy, icon);
+    }
+    // Lit while its menu is open, or on a page that's only in its menu.
+    var on = toggle.classList.contains('active') || /^#\/(calendar|settings)/.test(location.hash);
+    tab.classList.toggle('selected', on);
+    addCalendarToMenu();
+  }
+
+  // Calendar, at the top of the profile menu's links (copy of its Settings link).
+  function addCalendarToMenu() {
+    var settings = document.querySelector('[class*="nav-menu-container"] a[href="#/settings"]');
+    var tabIcon = document.querySelector('[class*="vertical-nav-bar"] a[href="#/calendar"] svg');
+    if (!settings || !tabIcon || settings.parentNode.querySelector('.imdbmod-menu-calendar')) return;
+    var link = settings.cloneNode(true);
+    link.classList.add('imdbmod-menu-calendar');
+    link.href = '#/calendar';
+    link.title = 'Calendar';
+    var icon = link.querySelector('svg');
+    if (icon) { var svg = tabIcon.cloneNode(true); svg.setAttribute('class', icon.getAttribute('class')); icon.replaceWith(svg); }
+    var label = link.querySelector('[class*="label"]');
+    if (label) label.textContent = 'Calendar';
+    settings.parentNode.insertBefore(link, settings);
+  }
+
+  // The content now runs under the glass tab bar: its scrolling lists get room at the end, so the
+  // last row can still scroll clear of the bar.
+  function padUnderTabBar() {
+    document.querySelectorAll('[class*="main-nav-bars-container"] > [class*="nav-content-container"]').forEach(function (box) {
+      box.querySelectorAll(':scope > *, :scope > * > *, :scope > * > * > *, :scope > * > * > * > *').forEach(function (el) {
+        if (el.hasAttribute('data-imdbmod-padded')) return;
+        var cs = getComputedStyle(el);
+        if (!/(auto|scroll)/.test(cs.overflowY)) return;
+        el.setAttribute('data-imdbmod-padded', '');
+        el.style.paddingBottom = 'calc(' + cs.paddingBottom + ' + var(--vertical-nav-bar-size) + var(--safe-area-inset-bottom))';
+        el.style.scrollPaddingBottom = 'calc(var(--vertical-nav-bar-size) + var(--safe-area-inset-bottom))';
+      });
+      // A page that doesn't scroll down to the bottom edge (Calendar's month) stops above the bar.
+      var bottom = box.getBoundingClientRect().bottom - parseFloat(getComputedStyle(box).paddingBottom);
+      var reaches = [].some.call(box.querySelectorAll('[data-imdbmod-padded]'), function (el) {
+        var r = el.getBoundingClientRect();
+        return r.height > 0 && r.bottom >= bottom - 1;
+      });
+      box.classList.toggle('imdbmod-tabbar-space', !reaches);
+    });
+  }
+
+  // Player, laid out like a phone video app: play/pause and back/forward 10 s in the middle,
+  // the seek bar and the other buttons along the bottom, the title and full screen at the top.
+  var SKIP_ICON = '<svg class="ICON" viewBox="0 0 512 512"><g FLIP><path d="M256 104a152 152 0 1 1-152 152" style="fill:none;stroke:currentcolor;stroke-linecap:round;stroke-width:28"/>' +
+    '<path d="M204 104l60-40v80z" fill="currentcolor"/></g><text x="256" y="306" text-anchor="middle" fill="currentcolor" style="font-size: 140px; font-weight: 600;">10</text></svg>';
+  function addSkipButtons() {
+    var host = window.imdbmodHost;
+    var row = document.querySelector('[class*="control-bar-buttons-container"]');
+    if (!row || !host || !host.seek || row.querySelector('.imdbmod-skip')) return;
+    var sample = row.querySelector('[class*="control-bar-button"]');
+    var icon = sample && sample.querySelector('svg');
+    [-10, 10].forEach(function (seconds) {
+      var b = document.createElement('div');
+      b.className = (sample ? sample.className.replace(/\bdisabled\b/, '') + ' ' : '') + 'imdbmod-skip ' + (seconds < 0 ? 'imdbmod-skip-back' : 'imdbmod-skip-forward');
+      b.setAttribute('role', 'button');
+      b.tabIndex = -1;
+      b.title = seconds < 0 ? 'Back 10 seconds' : 'Forward 10 seconds';
+      b.innerHTML = SKIP_ICON.replace('ICON', icon ? icon.getAttribute('class') : '')
+        .replace('FLIP', seconds < 0 ? '' : 'transform="translate(512 0) scale(-1 1)"');
+      b.addEventListener('click', function (e) { e.stopPropagation(); host.seek(seconds); });
+      row.appendChild(b);
+    });
+  }
+
+  if (phoneApp) {
+    var phoneStyle = document.createElement('style');
+    phoneStyle.textContent = [
+      PHONE + ' {',
+      // Tab bar: down to the bottom edge (its buttons stay above the home bar), glass at 20%.
+      '  .imdbmod-phone-app [class*="main-nav-bars-container"] { height: 100% !important; }',
+      '  .imdbmod-phone-app [class*="main-nav-bars-container"] > [class*="nav-content-container"] { bottom: 0 !important; }',
+      '  .imdbmod-phone-app [class*="main-nav-bars-container"] > [class*="vertical-nav-bar"] { height: calc(var(--vertical-nav-bar-size) + var(--safe-area-inset-bottom)) !important; padding-bottom: var(--safe-area-inset-bottom);',
+      '    background-color: color-mix(in srgb, var(--background-color-primary) 20%, transparent);',
+      '    -webkit-backdrop-filter: blur(1.5rem) saturate(1.8); backdrop-filter: blur(1.5rem) saturate(1.8);',
+      '    border-top: 1px solid color-mix(in srgb, var(--foreground-color-primary) 8%, transparent); }',
+      '  .imdbmod-phone-app [class*="vertical-nav-bar"] a[href="#/calendar"] { display: none !important; }',
+      '  .imdbmod-phone-app .imdbmod-tabbar-space { padding-bottom: calc(var(--vertical-nav-bar-size) + var(--safe-area-inset-bottom)) !important; }',
+      // The profile tab's picture: the size of a tab icon, ringed like Stremio's profile button.
+      '  .imdbmod-profile-tab .imdbmod-profile-avatar { flex: 0 0 auto; box-sizing: border-box; width: 2.2rem; height: 2.2rem; margin-bottom: .5rem;',
+      '    border: 2px solid transparent; border-radius: 50%; overflow: hidden; opacity: .6; }',
+      '  .imdbmod-profile-tab .imdbmod-profile-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }',
+      '  .imdbmod-profile-tab.selected .imdbmod-profile-avatar { opacity: 1; border-color: var(--accent-background-color); }',
+      // The profile button at the top stays (its menu opens from it) but out of sight; the menu
+      // opens above the profile tab instead.
+      '  .imdbmod-phone-app [class*="horizontal-nav-bar"] [class*="menu-toggle"] { position: absolute; right: 0; top: 0; width: 1px; height: 1px;',
+      '    margin: 0; padding: 0; overflow: visible; visibility: hidden; pointer-events: none; }',
+      '  .imdbmod-phone-app [class*="horizontal-nav-bar"] [class*="menu-toggle"] [class*="nav-menu-container"] { visibility: visible; pointer-events: auto; position: fixed;',
+      '    top: auto; left: auto; right: 1rem; bottom: calc(var(--vertical-nav-bar-size) + var(--safe-area-inset-bottom) + .5rem); }',
+      '}',
+      '@media (min-width: 641px) { .imdbmod-profile-tab { display: none !important; } }',   // landscape: Stremio's side bar, as it is
+      // Player: Stremio's play/pause button moves to the middle of the screen, bigger, between
+      // back and forward 10 s; the rest of its row is centred under the seek bar. Mute goes:
+      // the phone's volume buttons do that.
+      '.imdbmod-phone-app [class*="control-bar-buttons-container"] > [class*="control-bar-button"]:first-child,',
+      '.imdbmod-phone-app .imdbmod-skip { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 7rem !important; height: 7rem !important; }',
+      '.imdbmod-phone-app [class*="control-bar-buttons-container"] > [class*="control-bar-button"]:first-child svg { width: 4.5rem !important; height: 4.5rem !important; }',
+      '.imdbmod-phone-app .imdbmod-skip svg { width: 3.75rem !important; height: 3.75rem !important; }',
+      '.imdbmod-phone-app .imdbmod-skip-back { left: 25%; }',
+      '.imdbmod-phone-app .imdbmod-skip-forward { left: 75%; }',
+      '.imdbmod-phone-app [class*="control-bar-buttons-container"] { justify-content: center; }',
+      '.imdbmod-phone-app [class*="control-bar-buttons-container"] > [class*="spacing"],',
+      '.imdbmod-phone-app [class*="control-bar-buttons-container"] > [title="Mute"], .imdbmod-phone-app [class*="control-bar-buttons-container"] > [title="Unmute"] { display: none; }',
+    ].join('\n');
+    document.documentElement.appendChild(phoneStyle);
+  }
+
   // ---- Keep everything in place ------------------------------------------------------
 
   var scheduled = false;
@@ -1634,6 +1797,8 @@
     requestAnimationFrame(function () {
       scheduled = false;
       if (isBoard()) applyRows();
+      if (phoneLayout()) { addProfileTab(); padUnderTabBar(); }
+      if (phoneApp && isPlayer()) addSkipButtons();
       addSimilarRow();
       addLocalFiles();
       addSettings();

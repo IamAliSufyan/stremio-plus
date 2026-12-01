@@ -1033,7 +1033,8 @@
 
   function addNavButtons() {
     document.querySelectorAll('[class*="horizontal-nav-bar"] [class*="buttons-container"]').forEach(function (box) {
-      if (box.querySelector('.imdbmod-dl-nav')) return;
+      // Not in the profile menu's row of buttons (it opens inside the top bar too).
+      if (box.querySelector('.imdbmod-dl-nav') || box.closest('[class*="nav-menu"]')) return;
       var sample = box.querySelector('[class*="button-container"]');
       var button = document.createElement('div');
       button.className = (sample ? sample.className.split(' ')[0] + ' ' : '') + 'imdbmod-dl-nav';
@@ -1117,10 +1118,27 @@
         });
         if (best) best.focus();             // scrolls it into view
       });
-      document.body.appendChild(panel);
+      var sheet = asSheet();
+      if (sheet) {
+        // iPhone: Stremio's own bottom sheet (its classes), sliding up over a dimmed page.
+        sheetRoot = document.createElement('div');
+        sheetRoot.className = sheet.root;
+        var backdrop = document.createElement('div');
+        backdrop.className = sheet.backdrop;
+        sheetRoot.appendChild(backdrop);
+        panel.className += ' ' + sheet.container + ' imdbmod-dl-sheet';
+        panel.style.transform = 'translateY(100%)';
+        sheetRoot.appendChild(panel);
+        document.body.appendChild(sheetRoot);
+        var root = sheetRoot, el = panel;
+        requestAnimationFrame(function () { requestAnimationFrame(function () { root.classList.add(sheet.open); el.style.transform = ''; }); });
+        dragToClose(panel);
+      } else {
+        document.body.appendChild(panel);
+      }
       document.addEventListener('mousedown', onOutside, true);
     }
-    panel.classList.toggle('imdbmod-dl-onplayer', isPlayer());
+    panel.classList.toggle('imdbmod-dl-onplayer', isPlayer() && !sheetRoot);
     renderPanel();
     // Like a dialog: focus goes into the panel (no ring after a click: :focus-visible).
     if (!panel.contains(document.activeElement)) { var first = firstPanelButton(); if (first) first.focus({ preventScroll: true }); }
@@ -1141,7 +1159,17 @@
   function closePanel() {
     if (!panel) return;
     var hadFocus = panel.contains(document.activeElement);
-    panel.remove();
+    if (sheetRoot) {
+      // Slides back down, then goes.
+      var root = sheetRoot, el = panel;
+      sheetRoot = null;
+      root.classList.remove(asSheet().open);
+      el.style.transition = '';
+      el.style.transform = 'translateY(100%)';
+      setTimeout(function () { root.remove(); }, 250);
+    } else {
+      panel.remove();
+    }
     if (hadFocus) {
       var nav = [].filter.call(document.querySelectorAll('.imdbmod-dl-nav, .imdbmod-dl-player'), function (b) { return b.offsetParent; })[0];
       if (nav) nav.focus({ preventScroll: true });
@@ -1150,6 +1178,54 @@
     focusId = null;
     document.removeEventListener('mousedown', onOutside, true);
   }
+  // ---- iPhone: the panel as a bottom sheet -------------------------------------------
+
+  var sheetRoot = null, sheetClasses;
+  function asSheet() {
+    if (!document.documentElement.classList.contains('imdbmod-phone-app') || !window.matchMedia('(max-width: 640px)').matches) return null;
+    if (sheetClasses !== undefined) return sheetClasses;
+    var all = [];
+    function walk(rules) {
+      for (var i = 0; i < rules.length; i++) {
+        if (rules[i].selectorText) all.push(rules[i].selectorText);
+        else if (rules[i].cssRules) walk(rules[i].cssRules);
+      }
+    }
+    for (var s = 0; s < document.styleSheets.length; s++) {
+      try { walk(document.styleSheets[s].cssRules); } catch (e) { /* another site's sheet */ }
+    }
+    all = all.join('\n');
+    var open = /\.(bottom-sheet-[\w-]{5})\.(open-[\w-]{5})(?![\w-])/.exec(all);
+    var parts = /\.bottom-sheet-[\w-]{5} \.(container-[\w-]{5}) \.(handle-[\w-]{5})(?![\w-])/.exec(all);
+    var backdrop = /\.bottom-sheet-[\w-]{5} \.(backdrop-[\w-]{5})(?![\w-])/.exec(all);
+    sheetClasses = open && parts && backdrop ?
+      { root: open[1], open: open[2], container: parts[1], handle: parts[2], backdrop: backdrop[1] } : null;
+    return sheetClasses;
+  }
+  // Pull the sheet down by its handle or heading to close it, like an iPhone sheet.
+  function dragToClose(el) {
+    var startY = null, dy = 0;
+    el.addEventListener('touchstart', function (e) {
+      var t = e.target;
+      if (e.touches.length !== 1 || t.closest('button') || !t.closest('.imdbmod-dl-head, .' + sheetClasses.handle)) return;
+      startY = e.touches[0].clientY;
+      dy = 0;
+      el.style.transition = 'none';
+    }, { passive: true });
+    el.addEventListener('touchmove', function (e) {
+      if (startY == null) return;
+      dy = Math.max(0, e.touches[0].clientY - startY);
+      el.style.transform = dy ? 'translateY(' + dy + 'px)' : '';
+    }, { passive: true });
+    el.addEventListener('touchend', function () {
+      if (startY == null) return;
+      startY = null;
+      el.style.transition = '';
+      if (dy > el.offsetHeight / 4 || dy > 120) closePanel();
+      else el.style.transform = '';
+    });
+  }
+
   function onOutside(e) {
     if (panel && !panel.contains(e.target) && !e.target.closest('.imdbmod-dl-nav, .imdbmod-dl-player')) closePanel();
   }
@@ -1242,7 +1318,8 @@
   function renderPanel() {
     if (!panel) return;
     var visible = items.filter(function (d) { return !(meta[d.id] && meta[d.id].hidden); }).reverse();
-    var html = '<div class="imdbmod-dl-head"><div class="imdbmod-dl-heading">Downloads</div>' +
+    var html = (sheetRoot ? '<div class="' + sheetClasses.handle + '"></div>' : '') +
+      '<div class="imdbmod-dl-head"><div class="imdbmod-dl-heading">Downloads</div>' +
       (folderChosen && canShowFolder() ? iconButton('folder', '', ICON.folder, 'Open downloads folder') : '') + iconButton('close', '', ICON.close, 'Close') + '</div>';
     if (loadError) {
       html += '<div class="imdbmod-dl-empty">' + ICON.download + '<p>Downloads aren\'t available right now.</p>' +
@@ -1510,6 +1587,13 @@
     '  width: min(27rem, calc(100vw - 3rem)); max-height: calc(100vh - var(--horizontal-nav-bar-size, 5.5rem) - 1.5rem); display: flex; flex-direction: column;',
     '  border-radius: var(--border-radius); background: var(--modal-background-color); color: var(--foreground-color-primary, var(--primary-foreground-color));',
     '  box-shadow: var(--outer-glow); overflow: hidden; animation: imdbmod-in .16s ease-out; }',
+    // iPhone: Stremio's bottom sheet (its classes do the rest), its values where ours differ.
+    '.imdbmod-dl-panel.imdbmod-dl-sheet { position: absolute; top: auto; right: auto; bottom: 0; width: 100%; max-height: calc(100% - var(--horizontal-nav-bar-size));',
+    '  border-radius: 2rem 2rem 0 0; gap: 0; animation: none; z-index: 1; padding-bottom: calc(1rem + var(--safe-area-inset-bottom)); }',
+    '.imdbmod-dl-sheet .imdbmod-dl-head { padding-top: 1.75rem; touch-action: none; }',
+    '.imdbmod-dl-sheet .imdbmod-dl-heading { font-size: 1.25rem; font-weight: 600; }',
+    // iPhone: Downloads is at the top in place of the profile button (features.js moves that to the tab bar).
+    '@media (max-width: 640px) { .imdbmod-phone-app [class*="horizontal-nav-bar"] .imdbmod-dl-nav { display: flex !important; margin-right: 1rem; } }',
     '.imdbmod-dl-panel.imdbmod-dl-onplayer { top: 5rem; bottom: auto; max-height: calc(100vh - 13rem); }',
     '@keyframes imdbmod-in { from { opacity: 0; transform: translateY(-.4rem); } to { opacity: 1; transform: none; } }',
     '.imdbmod-dl-head { display: flex; align-items: center; gap: .25rem; min-height: 4rem; padding: .5rem .75rem 0 1.5rem; }',

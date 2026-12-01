@@ -10,16 +10,14 @@ struct StremioWebView: UIViewRepresentable {
     func updateUIView(_ uiView: ShellView, context: Context) {}
 }
 
-/// The app's one screen: the video view at the back, the transparent web page in front. The page
-/// stays inside the safe area (clear of the notch and the home bar) except in the player, where
-/// the video and its controls use the whole screen.
+/// The app's one screen: the video view at the back, the transparent web page in front. Both use
+/// the whole screen: Stremio's page keeps its bars clear of the notch and the home bar itself
+/// (viewport-fit=cover and its --safe-area-inset-* values), so its background runs edge to edge.
 final class ShellView: UIView, WKNavigationDelegate, WKScriptMessageHandler {
     let video = VideoView()
     let web: WKWebView
     private let patcher = PagePatcher()
     private var bridge: ShellBridge?
-    private var safeConstraints: [NSLayoutConstraint] = []
-    private var fullConstraints: [NSLayoutConstraint] = []
     private var urlObservation: NSKeyValueObservation?
     private let log = Logger(subsystem: "io.github.iamalisufyan.stremioplus", category: "page")
 
@@ -79,16 +77,10 @@ final class ShellView: UIView, WKNavigationDelegate, WKScriptMessageHandler {
         web.navigationDelegate = self
         web.translatesAutoresizingMaskIntoConstraints = false
         addSubview(web)
-        let safe = safeAreaLayoutGuide
-        safeConstraints = [
-            web.leadingAnchor.constraint(equalTo: safe.leadingAnchor), web.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
-            web.topAnchor.constraint(equalTo: safe.topAnchor), web.bottomAnchor.constraint(equalTo: safe.bottomAnchor),
-        ]
-        fullConstraints = [
+        NSLayoutConstraint.activate([
             web.leadingAnchor.constraint(equalTo: leadingAnchor), web.trailingAnchor.constraint(equalTo: trailingAnchor),
             web.topAnchor.constraint(equalTo: topAnchor), web.bottomAnchor.constraint(equalTo: bottomAnchor),
-        ]
-        NSLayoutConstraint.activate(safeConstraints)
+        ])
         // Hash changes (Stremio's page moves between screens without loading a new page) update the URL too.
         urlObservation = web.observe(\.url, options: [.new]) { [weak self] web, _ in self?.updateLayout(for: web.url) }
         var start = PagePatcher.home
@@ -105,12 +97,13 @@ final class ShellView: UIView, WKNavigationDelegate, WKScriptMessageHandler {
     private var reportedFullscreen: Bool?
 
     private func updateLayout(for url: URL?) {
+        let wasInPlayer = inPlayer
         inPlayer = url?.fragment?.hasPrefix("/player/") == true
+        // Like a phone video app: a video opens full screen in landscape (even with the phone's
+        // orientation lock on), and the app turns back when the player closes.
+        if inPlayer && !wasInPlayer { setFullscreen(true) }
         if !inPlayer && AppDelegate.orientations == .landscape { setFullscreen(false) }   // left the player
         reportFullscreen()
-        guard inPlayer != fullConstraints.first?.isActive else { return }
-        NSLayoutConstraint.deactivate(inPlayer ? safeConstraints : fullConstraints)
-        NSLayoutConstraint.activate(inPlayer ? fullConstraints : safeConstraints)
         backgroundColor = inPlayer ? .black : UIColor(named: "LaunchBackground")
         video.isHidden = !inPlayer
     }
