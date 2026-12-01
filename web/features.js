@@ -946,7 +946,7 @@
       var folder = hs.downloadsDir ? hs.downloadsDirLabel || String(hs.downloadsDir).replace(/^\/Users\/[^/]+/, '~') : '';
       groups += settingsSection(C, 'Downloads',
         settingsRow(C, 'folder', 'Download folder', folder || "You choose it on your first download.",
-          '<div tabindex="0" role="button" data-action="folder" class="' + C.rowButton + ' ' + C.button + '"><div>' + (folder ? 'Change' : 'Choose') + '</div></div>') +
+          supports('chooseFolder') ? '<div tabindex="0" role="button" data-action="folder" class="' + C.rowButton + ' ' + C.button + '"><div>' + (folder ? 'Change' : 'Choose') + '</div></div>' : '') +
         (supports('menuBarIcon') ? settingsRow(C, 'menuBarIcon', 'Menu bar icon', 'Shows play, pause and download progress in the Mac menu bar.',
           settingsToggle(C, 'menuBarIcon', 'Menu bar icon', hs.menuBarIcon !== false)) : ''));
       return head + groups;

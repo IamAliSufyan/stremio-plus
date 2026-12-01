@@ -1,0 +1,468 @@
+import Foundation
+import CryptoKit
+import os
+
+/// Downloads on iPhone and iPad. Answers the same /__imdb/downloads/... and /__imdb/local/...
+/// requests as the Mac helper (helper/server.js) and the Android TV app (Downloads.java), so the
+/// shared web/downloads.js and the Library's Local files work as they are; shell.js passes the
+/// page's requests here.
+///
+/// Files go to the app's Documents/Downloads folder, which the Files app shows under
+/// On My iPhone › Stremio Plus. Transfers run in an iOS background session: the system keeps a
+/// direct link downloading while the app is in the background or closed. A torrent comes from
+/// the streaming server inside this app, so it only moves while the app is running.
+final class Downloads: NSObject, URLSessionDownloadDelegate {
+    static let shared = Downloads()
+    static let sessionID = "io.github.iamalisufyan.stremioplus.downloads"
+    /// Set by the app delegate when iOS wakes the app for finished background transfers.
+    var backgroundCompletion: (() -> Void)?
+
+    private struct Item: Codable {
+        var id, url, name, file, status, error: String
+        var total, downloaded: Int64
+        var speed: Int64 = 0
+    }
+    private struct Episode: Codable { var url, title, state: String; var downloadId: String? }
+    private struct Group: Codable { var id, name, poster: String; var paused: Bool; var episodes: [Episode] }
+    private struct State: Codable { var items: [Item] = []; var queue: [Group] = [] }
+
+    private struct Failure: Error { let status: Int; let message: String }
+
+    private let q = DispatchQueue(label: "stremioplus.downloads")
+    private var state = State()
+    private var lastTick: [String: (time: Date, bytes: Int64)] = [:]
+    private var localFiles: [String: URL] = [:]
+    private var session: URLSession!
+    private let log = Logger(subsystem: "io.github.iamalisufyan.stremioplus", category: "downloads")
+
+    let dir: URL = {
+        let d = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Downloads", isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }()
+    private let support: URL = {
+        let d = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("downloads", isDirectory: true)
+        try? FileManager.default.createDirectory(at: d.appendingPathComponent("resume"), withIntermediateDirectories: true)
+        return d
+    }()
+    private var stateURL: URL { support.appendingPathComponent("downloads.json") }
+    private func resumeURL(_ id: String) -> URL { support.appendingPathComponent("resume/\(id)") }
+    private static let dirLabel = "On My iPhone › Stremio Plus › Downloads"
+
+    private override init() {
+        super.init()
+        if let data = try? Data(contentsOf: stateURL), let s = try? JSONDecoder().decode(State.self, from: data) { state = s }
+        let config = URLSessionConfiguration.background(withIdentifier: Self.sessionID)
+        config.sessionSendsLaunchEvents = true
+        config.isDiscretionary = false
+        config.timeoutIntervalForResource = 7 * 24 * 3600
+        let ops = OperationQueue()
+        ops.underlyingQueue = q
+        ops.maxConcurrentOperationCount = 1
+        session = URLSession(configuration: config, delegate: self, delegateQueue: ops)
+        // Downloads that were running when the app stopped carry on (iOS may still have them going).
+        session.getAllTasks { tasks in
+            self.q.async {
+                let live = Set(tasks.compactMap { $0.taskDescription })
+                for d in self.state.items where d.status == "running" && !live.contains(d.id) { self.start(d.id) }
+                self.runQueue()
+            }
+        }
+    }
+
+    // MARK: - Requests from the page
+
+    /// Handles one request; replies {"status": http status, "body": json} on the main queue.
+    func handle(method: String, path: String, body: String, reply: @escaping ([String: Any]) -> Void) {
+        q.async {
+            var status = 200
+            var out: Any
+            do {
+                let u = URLComponents(string: "https://local" + path)
+                let p = u?.path ?? ""
+                let query = Dictionary((u?.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
+                if p == "/__imdb/settings" { out = self.settings() }
+                else if p.hasPrefix("/__imdb/downloads/") { out = try self.downloads(String(p.dropFirst("/__imdb/downloads/".count)), query, body) }
+                else if p == "/__imdb/local/for-download" { out = try self.forDownload(query["id"]) }
+                else if p.hasPrefix("/__imdb/local/") { out = try self.local(String(p.dropFirst("/__imdb/local/".count)), query) }
+                else { throw Failure(status: 404, message: "Not available on iPhone yet.") }
+            } catch let f as Failure {
+                status = f.status
+                out = ["error": f.message]
+            } catch {
+                status = 500
+                out = ["error": "Something went wrong."]
+            }
+            DispatchQueue.main.async { reply(["status": status, "body": out]) }
+        }
+    }
+
+    private func settings() -> [String: Any] {
+        ["version": PagePatcher.version, "downloadsDir": dir.path, "downloadsDirLabel": Self.dirLabel]
+    }
+
+    private func downloads(_ op: String, _ query: [String: String], _ body: String) throws -> Any {
+        let id = query["id"]
+        switch op {
+        case "list": return list()
+        case "status": return ["player": ["state": "none"], "downloads": [Any](), "queued": queuedCount()]
+        case "season": return try season(body)
+        case "queue-pause", "queue-resume", "queue-cancel", "queue-remove": return try queueOp(op, query["group"], query["index"])
+        case "player": return ["success": true]         // only the Mac's menu bar icon uses it
+        case "add": return try add(query["url"])
+        case "pause": return try pause(id)
+        case "resume": return try resume(id)
+        case "remove": return try remove(id)
+        default: throw Failure(status: 404, message: "Not available on iPhone.")
+        }
+    }
+
+    private func list() -> [String: Any] {
+        let items: [[String: Any]] = state.items.map { d in
+            var o = json(d)
+            if d.status == "finished" { o["missing"] = !FileManager.default.fileExists(atPath: dir.appendingPathComponent(d.file).path) }
+            return o
+        }
+        var started: [String: Any] = [:]
+        for g in state.queue { for e in g.episodes { if let id = e.downloadId { started[id] = ["title": e.title, "poster": g.poster] } } }
+        return ["chosen": true, "dir": dir.path, "dirLabel": Self.dirLabel, "items": items, "queue": queueSummary(), "started": started]
+    }
+
+    private func json(_ d: Item) -> [String: Any] {
+        let progress = d.total > 0 ? min(100.0, Double(d.downloaded) * 100 / Double(d.total)) : 0
+        return ["id": d.id, "url": d.url, "name": d.name, "fileName": d.file, "status": d.status, "progress": progress,
+                "downloaded": d.downloaded, "total": d.total, "speed": d.status == "running" ? d.speed : 0, "error": d.error]
+    }
+
+    private func index(_ id: String?) throws -> Int {
+        guard let id, let i = state.items.firstIndex(where: { $0.id == id }) else {
+            throw Failure(status: 404, message: "That download isn't in the list any more.")
+        }
+        return i
+    }
+
+    private func add(_ url: String?) throws -> [String: Any] {
+        guard let url, url.hasPrefix("http://") || url.hasPrefix("https://"), URL(string: url) != nil else {
+            throw Failure(status: 400, message: "This stream can't be downloaded.")
+        }
+        let id = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased().prefix(16))
+        let d = Item(id: id, url: url, name: "", file: fileName(url), status: "running", error: "", total: 0, downloaded: 0)
+        state.items.append(d)
+        save()
+        start(id)
+        return json(d)
+    }
+
+    private func start(_ id: String) {
+        guard let i = state.items.firstIndex(where: { $0.id == id }), let url = URL(string: state.items[i].url) else { return }
+        let task: URLSessionDownloadTask
+        if let data = try? Data(contentsOf: resumeURL(id)) {
+            task = session.downloadTask(withResumeData: data)
+            try? FileManager.default.removeItem(at: resumeURL(id))
+        } else {
+            task = session.downloadTask(with: url)
+        }
+        task.taskDescription = id
+        state.items[i].status = "running"
+        state.items[i].error = ""
+        task.resume()
+    }
+
+    private func withTask(_ id: String, _ body: @escaping (URLSessionDownloadTask) -> Void) {
+        session.getAllTasks { tasks in
+            if let t = tasks.first(where: { $0.taskDescription == id }) as? URLSessionDownloadTask { body(t) }
+        }
+    }
+
+    private func pause(_ id: String?) throws -> [String: Any] {
+        let i = try index(id)
+        guard state.items[i].status == "running" else { return ["success": true] }
+        state.items[i].status = "paused"
+        state.items[i].speed = 0
+        let did = state.items[i].id
+        withTask(did) { task in
+            task.cancel(byProducingResumeData: { data in
+                if let data { try? data.write(to: self.resumeURL(did)) }
+            })
+        }
+        save()
+        return ["success": true]
+    }
+
+    private func resume(_ id: String?) throws -> [String: Any] {
+        let i = try index(id)
+        if state.items[i].status == "running" || state.items[i].status == "finished" { return ["success": true] }
+        start(state.items[i].id)
+        save()
+        return ["success": true]
+    }
+
+    /// Stops the download (if it's running), deletes its file and forgets it.
+    private func remove(_ id: String?) throws -> [String: Any] {
+        let i = try index(id)
+        let d = state.items.remove(at: i)
+        withTask(d.id) { $0.cancel() }
+        try? FileManager.default.removeItem(at: resumeURL(d.id))
+        if d.status == "finished" { try? FileManager.default.removeItem(at: dir.appendingPathComponent(d.file)) }
+        save()
+        runQueue()
+        return ["success": true]
+    }
+
+    private func forDownload(_ id: String?) throws -> [String: Any] {
+        let d = state.items[try index(id)]
+        let file = dir.appendingPathComponent(d.file)
+        guard d.status == "finished", FileManager.default.fileExists(atPath: file.path) else {
+            throw Failure(status: 404, message: "Couldn't find the file: it was moved or deleted.")
+        }
+        return ["url": file.absoluteString, "name": d.file]
+    }
+
+    // MARK: - Transfers (URLSession delegate, on q)
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
+                    totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        guard let id = downloadTask.taskDescription, let i = state.items.firstIndex(where: { $0.id == id }) else { return }
+        state.items[i].downloaded = totalBytesWritten
+        if totalBytesExpectedToWrite > 0 { state.items[i].total = totalBytesExpectedToWrite }
+        let now = Date()
+        if let last = lastTick[id] {
+            let dt = now.timeIntervalSince(last.time)
+            if dt >= 1 {
+                state.items[i].speed = Int64(Double(totalBytesWritten - last.bytes) / dt)
+                lastTick[id] = (now, totalBytesWritten)
+            }
+        } else {
+            lastTick[id] = (now, totalBytesWritten)
+        }
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        guard let id = downloadTask.taskDescription, let i = state.items.firstIndex(where: { $0.id == id }) else { return }
+        if let http = downloadTask.response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            fail(i, "The server answered with an error (\(http.statusCode)).")
+            return
+        }
+        // The file has to be moved before this method returns: iOS deletes it afterwards.
+        var name = state.items[i].file
+        if name == "Video.mp4" {
+            // The streaming server may not have known the torrent yet when the download started.
+            let again = fileName(state.items[i].url)
+            name = again != "Video.mp4" ? again : downloadTask.response?.suggestedFilename.map(safe) ?? name
+        }
+        let dest = unique(name)
+        do {
+            try FileManager.default.moveItem(at: location, to: dest)
+        } catch {
+            fail(i, "Couldn't save the video: \(error.localizedDescription)")
+            return
+        }
+        let size = ((try? FileManager.default.attributesOfItem(atPath: dest.path))?[.size] as? Int64) ?? state.items[i].downloaded
+        state.items[i].file = dest.lastPathComponent
+        state.items[i].status = "finished"
+        state.items[i].downloaded = size
+        state.items[i].total = size
+        state.items[i].speed = 0
+        lastTick[id] = nil
+        save()
+        runQueue()
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard let error, let id = task.taskDescription, let i = state.items.firstIndex(where: { $0.id == id }) else { return }
+        let ns = error as NSError
+        // A lost connection leaves resume data: keep it, so Resume carries on where it stopped.
+        if let data = ns.userInfo[NSURLSessionDownloadTaskResumeData] as? Data { try? data.write(to: resumeURL(id)) }
+        if ns.code == NSURLErrorCancelled { return }           // paused or removed by the user
+        fail(i, ns.code == NSURLErrorCannotConnectToHost && state.items[i].url.contains("127.0.0.1")
+             ? "The streaming server stopped. Open the app and press Resume." : "The download stopped. Press Resume to try again.")
+    }
+
+    func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+        DispatchQueue.main.async {
+            self.backgroundCompletion?()
+            self.backgroundCompletion = nil
+        }
+    }
+
+    private func fail(_ i: Int, _ message: String) {
+        log.error("Download \(self.state.items[i].id, privacy: .public) failed: \(message, privacy: .public)")
+        state.items[i].status = "error"
+        state.items[i].error = message
+        state.items[i].speed = 0
+        save()
+        runQueue()
+    }
+
+    // MARK: - File names
+
+    /// The video's file name: for a torrent, from Stremio's server; otherwise from the link.
+    private func fileName(_ url: String) -> String {
+        guard let u = URL(string: url) else { return "Video.mp4" }
+        let parts = u.path.split(separator: "/").map(String.init)
+        if parts.count >= 2, parts[0].count == 40, parts[0].allSatisfy(\.isHexDigit), let idx = Int(parts[1]),
+           let host = u.host, let stats = URL(string: "\(u.scheme ?? "http")://\(host)\(u.port.map { ":\($0)" } ?? "")/\(parts[0])/stats.json") {
+            let sem = DispatchSemaphore(value: 0)
+            var name: String?
+            URLSession.shared.dataTask(with: stats) { data, _, _ in
+                defer { sem.signal() }
+                guard let data, let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let files = o["files"] as? [[String: Any]], !files.isEmpty else { return }
+                // -1 is what Stremio's player links use: the torrent's largest file.
+                let file = idx < 0 ? files.max { ($0["length"] as? Double ?? 0) < ($1["length"] as? Double ?? 0) } : (idx < files.count ? files[idx] : nil)
+                name = file?["name"] as? String
+            }.resume()
+            _ = sem.wait(timeout: .now() + 8)
+            if let name, !name.isEmpty { return safe(name) }
+        }
+        let last = u.lastPathComponent.removingPercentEncoding ?? u.lastPathComponent
+        if last.range(of: #"\.[A-Za-z0-9]{2,4}$"#, options: .regularExpression) != nil { return safe(last) }
+        return "Video.mp4"
+    }
+
+    private func safe(_ name: String) -> String {
+        let s = name.replacingOccurrences(of: #"[\\/:*?"<>|\x00-\x1f]"#, with: "_", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+        return s.isEmpty || s.hasPrefix(".") ? "Video" + s : s
+    }
+
+    /// "Name.mp4", or "Name (2).mp4" if that's taken.
+    private func unique(_ name: String) -> URL {
+        let ext = (name as NSString).pathExtension, stem = (name as NSString).deletingPathExtension
+        var f = dir.appendingPathComponent(name)
+        var n = 2
+        while FileManager.default.fileExists(atPath: f.path) {
+            f = dir.appendingPathComponent(ext.isEmpty ? "\(stem) (\(n))" : "\(stem) (\(n)).\(ext)")
+            n += 1
+        }
+        return f
+    }
+
+    // MARK: - Season queue: every episode queued, downloaded one at a time, in order
+
+    private func season(_ body: String) throws -> [String: Any] {
+        let b = (try? JSONSerialization.jsonObject(with: Data(body.utf8))) as? [String: Any] ?? [:]
+        let eps: [Episode] = (b["episodes"] as? [[String: Any]] ?? []).compactMap { e in
+            guard let url = e["url"] as? String, url.hasPrefix("http") else { return nil }
+            return Episode(url: url, title: String((e["title"] as? String ?? "Episode").prefix(200)), state: "queued", downloadId: nil)
+        }
+        if eps.isEmpty { throw Failure(status: 400, message: "No episodes to download.") }
+        let poster = b["poster"] as? String ?? ""
+        state.queue.append(Group(id: String(Int(Date().timeIntervalSince1970 * 1000), radix: 36),
+                                 name: String((b["name"] as? String ?? "Season").prefix(200)),
+                                 poster: poster.hasPrefix("http") ? poster : "", paused: false, episodes: eps))
+        save()
+        runQueue()
+        return ["queued": eps.count]
+    }
+
+    private func queueOp(_ op: String, _ group: String?, _ index: String?) throws -> [String: Any] {
+        guard let g = state.queue.firstIndex(where: { $0.id == group }) else { throw Failure(status: 404, message: "That season is no longer queued.") }
+        switch op {
+        case "queue-pause": state.queue[g].paused = true
+        case "queue-resume": state.queue[g].paused = false
+        case "queue-cancel":   // drop the episodes still waiting; the one downloading now keeps its own row
+            for e in state.queue[g].episodes.indices where state.queue[g].episodes[e].state == "queued" { state.queue[g].episodes[e].state = "skipped" }
+        default:
+            if let i = index.flatMap(Int.init), state.queue[g].episodes.indices.contains(i), state.queue[g].episodes[i].state == "queued" {
+                state.queue[g].episodes[i].state = "skipped"
+            }
+        }
+        save()
+        runQueue()
+        return ["success": true]
+    }
+
+    /// Starts the next queued episode when no episode the queue started is still running or paused.
+    private func runQueue() {
+        var active = false
+        for g in state.queue.indices {
+            for e in state.queue[g].episodes.indices where state.queue[g].episodes[e].state == "started" {
+                let d = state.items.first { $0.id == state.queue[g].episodes[e].downloadId }
+                if let d, d.status == "running" || d.status == "paused" { active = true } else { state.queue[g].episodes[e].state = "done" }
+            }
+        }
+        if !active {
+            outer: for g in state.queue.indices where !state.queue[g].paused {
+                guard let e = state.queue[g].episodes.firstIndex(where: { $0.state == "queued" }) else { continue }
+                let url = state.queue[g].episodes[e].url
+                if let existing = state.items.first(where: { $0.url == url && $0.status != "error" }) {
+                    state.queue[g].episodes[e].downloadId = existing.id
+                    state.queue[g].episodes[e].state = "started"
+                } else if let added = try? add(url), let id = added["id"] as? String {
+                    state.queue[g].episodes[e].downloadId = id
+                    state.queue[g].episodes[e].state = "started"
+                } else {
+                    state.queue[g].episodes[e].state = "skipped"
+                }
+                break outer
+            }
+        }
+        // Seasons with nothing left to download leave the list.
+        state.queue.removeAll { g in !g.episodes.contains { $0.state == "queued" || $0.state == "started" } }
+        save()
+    }
+
+    private func queuedCount() -> Int {
+        state.queue.filter { !$0.paused }.reduce(0) { $0 + $1.episodes.filter { $0.state == "queued" }.count }
+    }
+
+    private func queueSummary() -> [[String: Any]] {
+        state.queue.map { g in
+            let waiting: [[String: Any]] = g.episodes.enumerated().compactMap { i, e in
+                e.state == "queued" ? ["i": i, "title": e.title, "state": e.state] : nil
+            }
+            return ["id": g.id, "name": g.name, "poster": g.poster, "paused": g.paused, "total": g.episodes.count,
+                    "done": g.episodes.filter { $0.state == "done" }.count, "queued": waiting]
+        }
+    }
+
+    // MARK: - The Library's Local files: the videos in the Downloads folder
+
+    private static let videoExt: Set<String> = ["mp4", "m4v", "mkv", "webm", "mov", "avi", "wmv", "flv", "ts", "m2ts", "mpg", "mpeg", "ogv", "3gp"]
+
+    private func local(_ op: String, _ query: [String: String]) throws -> Any {
+        switch op {
+        case "list": return localList()
+        case "delete": return try deleteLocal(query["id"])
+        default: throw Failure(status: 404, message: "Adding other folders isn't available on iPhone yet.")
+        }
+    }
+
+    private func localList() -> [String: Any] {
+        let unfinished = Set(state.items.filter { $0.status != "finished" }.map { $0.file })
+        var files: [[String: Any]] = []
+        localFiles = [:]
+        let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey]
+        if let e = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) {
+            for case let f as URL in e where Self.videoExt.contains(f.pathExtension.lowercased()) {
+                guard files.count < 5000, let v = try? f.resourceValues(forKeys: Set(keys)), v.isRegularFile == true,
+                      let size = v.fileSize, size > 0, !unfinished.contains(f.lastPathComponent) else { continue }
+                let id = SHA256.hash(data: Data(f.path.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+                localFiles[id] = f
+                let parent = f.deletingLastPathComponent().path
+                let sub = parent.count > dir.path.count ? String(parent.dropFirst(dir.path.count + 1)) : ""
+                files.append(["id": id, "name": f.lastPathComponent, "folder": dir.path, "sub": sub, "size": size,
+                              "mtime": Int64((v.contentModificationDate ?? Date()).timeIntervalSince1970 * 1000), "url": f.absoluteString])
+            }
+        }
+        let folders: [[String: Any]] = [["path": dir.path, "downloads": true, "name": "Downloads", "missing": false]]
+        return ["folders": folders, "files": files]
+    }
+
+    /// Deletes a video for good (the page asks first), and its finished download.
+    private func deleteLocal(_ id: String?) throws -> [String: Any] {
+        if id.flatMap({ localFiles[$0] }) == nil { _ = localList() }
+        guard let id, let f = localFiles[id], FileManager.default.fileExists(atPath: f.path) else {
+            throw Failure(status: 404, message: "This video was already moved or deleted.")
+        }
+        do { try FileManager.default.removeItem(at: f) } catch { throw Failure(status: 500, message: "Couldn't delete the video.") }
+        localFiles[id] = nil
+        state.items.removeAll { $0.status == "finished" && $0.file == f.lastPathComponent }
+        save()
+        return ["success": true]
+    }
+
+    private func save() {
+        if let data = try? JSONEncoder().encode(state) { try? data.write(to: stateURL, options: .atomic) }
+    }
+}

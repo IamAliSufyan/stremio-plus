@@ -45,6 +45,8 @@
   // Tells the shared page scripts (web/) which platform this is and what it can't do.
   window.imdbmodHost = {
     platform: 'ios',
-    unsupported: ['menuBarIcon', 'carryLogin', 'showInFolder', 'trash'],
+    // Downloads always go to the app's own folder (Files › On My iPhone › Stremio Plus), and a
+    // torrent download pauses while the app is closed, so no folder picker and no "keeps going" note.
+    unsupported: ['menuBarIcon', 'carryLogin', 'showInFolder', 'trash', 'chooseFolder', 'backgroundDownloads'],
   };
 })();

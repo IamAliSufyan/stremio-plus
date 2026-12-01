@@ -29,11 +29,17 @@ final class PagePatcher: NSObject, WKURLSchemeHandler {
         switch path {
         case "/__imdb/mod.js":
             return reply(task, url, "application/javascript", script("mod") + "\n" + script("downloads") + "\n" + script("features"))
-        case "/__imdb/settings":
-            return reply(task, url, "application/json", #"{"version":\#(quote(Self.version)),"downloadsDir":""}"#)
         case "/__imdb/carry-login":
             return reply(task, url, "application/json", #"{"items":null}"#)
         default: break
+        }
+        if path == "/__imdb/settings" || path.hasPrefix("/__imdb/downloads/") || path.hasPrefix("/__imdb/local/") {
+            let body = Self.body(of: task.request)
+            let full = path + (url.query.map { "?" + $0 } ?? "")
+            return Downloads.shared.handle(method: task.request.httpMethod ?? "GET", path: full, body: body) { [weak self] r in
+                guard let self, let status = r["status"] as? Int, let data = try? JSONSerialization.data(withJSONObject: r["body"] ?? [:]) else { return }
+                self.reply(task, url, "application/json", data, status: status)
+            }
         }
         if path.hasPrefix("/__imdb/") {
             return reply(task, url, "application/json", #"{"error":"Not available on iOS yet."}"#, status: 503)
@@ -107,8 +113,19 @@ final class PagePatcher: NSObject, WKURLSchemeHandler {
         return stopped.remove(ObjectIdentifier(task)) == nil
     }
 
-    private func quote(_ s: String) -> String {
-        let data = try? JSONSerialization.data(withJSONObject: [s])
-        return data.map { String(decoding: $0, as: UTF8.self).dropFirst().dropLast() }.map(String.init) ?? "\"\""
+    /// A request's body: WebKit passes a fetch() body to scheme handlers as a stream.
+    private static func body(of request: URLRequest) -> String {
+        if let data = request.httpBody { return String(decoding: data, as: UTF8.self) }
+        guard let stream = request.httpBodyStream else { return "" }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 16384)
+        while data.count < 4_000_000 {
+            let n = stream.read(&buffer, maxLength: buffer.count)
+            if n <= 0 { break }
+            data.append(buffer, count: n)
+        }
+        return String(decoding: data, as: UTF8.self)
     }
 }

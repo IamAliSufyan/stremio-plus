@@ -1045,6 +1045,21 @@
       panel.setAttribute('role', 'dialog');
       panel.setAttribute('aria-label', 'Downloads');
       panel.addEventListener('click', onPanelClick);
+      // Touch screens: act when the finger lifts. The panel redraws every second, and a redraw
+      // during a tap makes iOS drop the tap's click; the touch still knows the button it began on.
+      var touch = null;
+      panel.addEventListener('touchstart', function (e) {
+        var t = e.touches.length === 1 && e.touches[0];
+        touch = t ? { x: t.clientX, y: t.clientY } : null;
+      }, { passive: true });
+      panel.addEventListener('touchend', function (e) {
+        var t = e.changedTouches[0], start = touch;
+        touch = null;
+        if (!start || !t || Math.abs(t.clientX - start.x) > 10 || Math.abs(t.clientY - start.y) > 10) return;   // a scroll
+        if (!e.target.closest || !e.target.closest('[data-action]')) return;
+        e.preventDefault();          // no click afterwards: it would run the action twice
+        onPanelClick(e);
+      });
       // Arrow keys (a TV remote's) stay in the panel: Stremio's arrow navigation asks with this
       // event before it looks outside a container.
       panel.addEventListener('navnotarget', function (e) { e.preventDefault(); });
@@ -1227,7 +1242,7 @@
     } else if (downloadsDir && !loadError) {
       html += '<div class="imdbmod-dl-foot"><span class="imdbmod-dl-path" title="' + esc(downloadsDir) + '">' + ICON.folder +
         esc(downloadsDirLabel || downloadsDir.replace(/^\/Users\/[^/]+/, '~')) + '</span>' +
-        '<button type="button" class="imdbmod-dl-link" data-action="change-folder">Change</button></div>' +
+        (supportsHere('chooseFolder') ? '<button type="button" class="imdbmod-dl-link" data-action="change-folder">Change</button>' : '') + '</div>' +
         (supportsHere('backgroundDownloads') ? '<div class="imdbmod-dl-note">Downloads keep going after you close Stremio.</div>' : '');
     }
     var scroll = panel.querySelector('.imdbmod-dl-list');
