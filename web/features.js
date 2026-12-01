@@ -1007,8 +1007,14 @@
     var html = settingsHtml(C, which);
     var inner = page.firstElementChild;
     if (inner.getAttribute('data-html') !== html) {
+      // Rebuilding drops the focused switch; put focus back on it so the remote keeps working.
+      var focused = inner.contains(document.activeElement) && document.activeElement.closest('[data-feature], [data-action]');
+      var focusSel = focused && (focused.hasAttribute('data-feature')
+        ? '[data-feature="' + focused.getAttribute('data-feature') + '"]' : '[data-action="' + focused.getAttribute('data-action') + '"]');
       inner.setAttribute('data-html', html);
       inner.innerHTML = html;
+      var refocus = focusSel && inner.querySelector(focusSel);
+      if (refocus) refocus.focus({ preventScroll: true });
       if (page.getAttribute('data-page') !== which) { page.setAttribute('data-page', which); page.scrollTop = 0; }
     }
   }

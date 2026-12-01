@@ -196,7 +196,8 @@
   }
   document.addEventListener('mousedown', function (e) { if (!e.target.closest('.imdbmod-menu')) closeMenus(); }, true);
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape' && document.querySelector('.imdbmod-menu.imdbmod-open')) { e.stopPropagation(); closeMenus(); }
+    var open = e.key === 'Escape' && document.querySelector('.imdbmod-menu.imdbmod-open');
+    if (open) { e.stopPropagation(); closeMenus(); open.querySelector('.imdbmod-menu-button').focus(); }   // keep the remote's place
   }, true);
 
   function addLibraryBar() {
@@ -227,6 +228,7 @@
           libFilter[key] = key === 'min' ? +v : v;
           saveLibFilter();
           closeMenus();
+          menu.querySelector('.imdbmod-menu-button').focus();   // the chosen option hides; keep the remote's place
           return apply();
         }
         if (e.target.closest('.imdbmod-menu-button')) {

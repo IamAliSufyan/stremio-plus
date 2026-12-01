@@ -92,7 +92,7 @@
   // The remote's Back: first close our open panel, dialog or menu (they all close on Escape, which
   // a remote doesn't have), as Back does in Stremio's TV app; only then go back a page.
   // MainActivity calls this and goes back when it returns false.
-  var CLOSES_ON_ESCAPE = '.imdbmod-modal, .imdbmod-dl-panel, .imdbmod-srcfilter.imdbmod-open, .imdbmod-srcsort.imdbmod-open';
+  var CLOSES_ON_ESCAPE = '.imdbmod-modal, .imdbmod-dl-panel, .imdbmod-srcfilter.imdbmod-open, .imdbmod-srcsort.imdbmod-open, .imdbmod-menu.imdbmod-open';
   window.__plusBack = function () {
     if (!document.querySelector(CLOSES_ON_ESCAPE)) return false;
     (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true, cancelable: true }));
