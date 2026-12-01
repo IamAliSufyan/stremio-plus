@@ -26,6 +26,13 @@ struct StremioPlusApp: App {
 /// iOS wakes the app when background downloads finish; Downloads saves the files and then
 /// calls the handler so iOS can update the app switcher snapshot and suspend it again.
 final class AppDelegate: NSObject, UIApplicationDelegate {
+    /// Landscape only while the player is full screen (ShellView); otherwise any way up but upside down.
+    static var orientations: UIInterfaceOrientationMask = .allButUpsideDown
+
+    func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        Self.orientations
+    }
+
     func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
                      completionHandler: @escaping () -> Void) {
         guard identifier == Downloads.sessionID else { return completionHandler() }

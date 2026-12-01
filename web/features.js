@@ -691,7 +691,8 @@
     '.imdbmod-code-wait { margin: 1.5rem 0 0; }',
     '.imdbmod-modal-buttons { flex: none; display: flex; flex-wrap: wrap; gap: 1rem; margin: 2rem 0; }',
     // Buttons (ModalDialog .action-button): green main action, overlay for the other one.
-    '.imdbmod-action { flex: 1; display: flex; align-items: center; justify-content: center; height: 3.5rem; padding: 1.2rem; border: 0; border-radius: 3.5rem;',
+    // min-width: a label too long to share the row (on a phone) moves its button to its own row.
+    '.imdbmod-action { flex: 1; min-width: max-content; display: flex; align-items: center; justify-content: center; height: 3.5rem; padding: 1.2rem; border: 0; border-radius: 3.5rem;',
     '  background-color: var(--action-background-color, var(--secondary-accent-color)); color: var(--foreground-color-primary, var(--primary-foreground-color)); font: inherit; font-size: 1.1rem; font-weight: 700; cursor: pointer; white-space: nowrap; }',
     '.imdbmod-action:hover { background-color: transparent; box-shadow: inset 0 0 0 var(--focus-outline-size, 2px) var(--action-background-color, var(--secondary-accent-color)); }',
     '.imdbmod-action:focus-visible { outline: none; box-shadow: inset 0 0 0 var(--focus-outline-size, 2px) var(--foreground-color-primary, var(--primary-foreground-color)); }',

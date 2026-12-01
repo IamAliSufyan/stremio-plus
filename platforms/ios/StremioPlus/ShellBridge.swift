@@ -20,6 +20,8 @@ final class ShellBridge: NSObject, WKScriptMessageHandler {
 
     weak var web: WKWebView?
     let player: MPVPlayer
+    /// The page asked for full screen on (true) or off.
+    var onFullscreen: ((Bool) -> Void)?
     private var observed = Set<String>()
     private var opening = false
     private let log = Logger(subsystem: "io.github.iamalisufyan.stremioplus", category: "shell")
@@ -54,6 +56,11 @@ final class ShellBridge: NSObject, WKScriptMessageHandler {
             setProp(name, a[1])
         case "mpv-observe-prop":
             if let name = arg as? String { observe(name) }
+        case "win-set-visibility":
+            // The player's full screen button. On a phone that means landscape (ShellView).
+            if let fullscreen = (arg as? [String: Any])?["fullscreen"] as? Bool {
+                DispatchQueue.main.async { [weak self] in self?.onFullscreen?(fullscreen) }
+            }
         default:
             log.info("Not handled: \(method, privacy: .public)")   // e.g. window calls of the desktop apps
         }
@@ -126,6 +133,11 @@ final class ShellBridge: NSObject, WKScriptMessageHandler {
         }
         if name == "track-list", value is NSNull { return [Any]() }
         return value
+    }
+
+    /// Tells the page whether the player is full screen, so its button shows the right icon.
+    func reportFullscreen(_ on: Bool) {
+        signal("win-visibility-changed", ["visible": true, "visibility": 1, "isFullscreen": on])
     }
 
     private func propChange(_ name: String, _ data: Any) {

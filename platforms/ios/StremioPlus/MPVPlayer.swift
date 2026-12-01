@@ -16,12 +16,19 @@ final class VideoLayer: CAMetalLayer {
 final class VideoView: UIView {
     override class var layerClass: AnyClass { VideoLayer.self }
     var videoLayer: VideoLayer { layer as! VideoLayer }
+    /// Called when the view changes size (the phone was rotated), not on the first layout.
+    var onResize: (() -> Void)?
+    private var lastSize = CGSize.zero
 
     override func layoutSubviews() {
         super.layoutSubviews()
         let scale = window?.screen.scale ?? UIScreen.main.scale
         videoLayer.contentsScale = scale
         videoLayer.drawableSize = CGSize(width: bounds.width * scale, height: bounds.height * scale)
+        guard bounds.size != lastSize else { return }
+        let first = lastSize == .zero
+        lastSize = bounds.size
+        if !first { onResize?() }
     }
 }
 
@@ -71,6 +78,24 @@ final class MPVPlayer {
         NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
             self?.setProperty("vid", "auto")
         }
+        view.onResize = { [weak self] in self?.refreshSize() }
+    }
+
+    private var resizeWork: DispatchWorkItem?
+
+    /// mpv's iOS output (MPVKit's moltenvk context) only picks up the view's size when the video
+    /// output starts, so after a rotation it would keep drawing at the old size, in a corner.
+    /// Turning the video track off and on again restarts the output at the new size. Waits for
+    /// the rotation to settle, so it happens once.
+    private func refreshSize() {
+        resizeWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, let vid = self.get("vid", .string) as? String, vid != "no" else { return }
+            self.setProperty("vid", "no")
+            self.setProperty("vid", vid)
+        }
+        resizeWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
     }
 
     private func set(_ name: String, _ value: String) { mpv_set_option_string(handle, name, value) }

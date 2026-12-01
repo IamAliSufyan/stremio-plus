@@ -66,6 +66,7 @@ final class ShellView: UIView, WKNavigationDelegate, WKScriptMessageHandler {
             bridge.web = web
             config.userContentController.add(bridge, name: "shell")
             self.bridge = bridge
+            bridge.onFullscreen = { [weak self] on in self?.setFullscreen(on) }
         } else {
             log.error("mpv didn't start")
         }
@@ -100,13 +101,43 @@ final class ShellView: UIView, WKNavigationDelegate, WKScriptMessageHandler {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
+    private var inPlayer = false
+    private var reportedFullscreen: Bool?
+
     private func updateLayout(for url: URL?) {
-        let inPlayer = url?.fragment?.hasPrefix("/player/") == true
+        inPlayer = url?.fragment?.hasPrefix("/player/") == true
+        if !inPlayer && AppDelegate.orientations == .landscape { setFullscreen(false) }   // left the player
+        reportFullscreen()
         guard inPlayer != fullConstraints.first?.isActive else { return }
         NSLayoutConstraint.deactivate(inPlayer ? safeConstraints : fullConstraints)
         NSLayoutConstraint.activate(inPlayer ? fullConstraints : safeConstraints)
         backgroundColor = inPlayer ? .black : UIColor(named: "LaunchBackground")
         video.isHidden = !inPlayer
+    }
+
+    /// The player already fills the screen, so on a phone "full screen" means landscape, held
+    /// there (even if the phone is turned) until full screen is turned off or the player closes.
+    private func setFullscreen(_ on: Bool) {
+        guard let scene = window?.windowScene else { return }
+        AppDelegate.orientations = on ? .landscape : .allButUpsideDown
+        window?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: on ? .landscapeRight : .portrait)) { [weak self] error in
+            self?.log.error("Couldn't rotate: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        reportFullscreen()
+    }
+
+    /// The player counts as full screen in landscape (turned by the button or by hand), so the
+    /// page's full screen button shows the matching icon.
+    private func reportFullscreen() {
+        let on = inPlayer && bounds.width > bounds.height
+        guard on != reportedFullscreen else { return }
+        reportedFullscreen = on
+        bridge?.reportFullscreen(on)
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {

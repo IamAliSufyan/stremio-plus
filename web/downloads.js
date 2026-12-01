@@ -774,7 +774,20 @@
     var m = location.hash.match(/^#\/detail\/series\/([^/?]+)/);
     return m ? decodeURIComponent(m[1]) : null;
   }
+  // Stremio's phone layout shows the seasons as tabs (a segmented control) instead of the
+  // season bar's dropdown; each tab's data-value is its season number (0 for specials).
+  function seasonTabs() {
+    return Array.prototype.find.call(document.querySelectorAll('[class*="segmented-control"]'), function (c) {
+      var tab = c.querySelector('[role="tab"]');
+      return tab && /^(season\s*\d+|specials?)$/i.test((tab.title || tab.textContent).trim());
+    }) || null;
+  }
   function selectedSeason() {
+    var tabs = !document.querySelector('[class*="seasons-bar"]') && seasonTabs();
+    if (tabs) {
+      var tab = tabs.querySelector('[role="tab"][aria-selected="true"]');
+      return tab && /^\d+$/.test(tab.getAttribute('data-value')) ? +tab.getAttribute('data-value') : null;
+    }
     var label = document.querySelector('[class*="seasons-bar"] [class*="multiselect-menu"] [class*="text-"]');
     var text = label ? label.textContent : '';
     if (/special/i.test(text)) return 0;
@@ -940,7 +953,8 @@
       }
       if (view.have.length) html += '<p class="imdbmod-season-note imdbmod-muted">Already in Downloads: ' + esc(view.have.join(', ')) + '</p>';
       if (view.skipped.length) html += '<p class="imdbmod-season-note imdbmod-muted">No source' + (filterOn.length ? ' that matches your filters' : '') + ': ' + esc(view.skipped.join(', ')) + '</p>';
-      if (view.plan.length) html += '<p class="imdbmod-season-note imdbmod-muted">Episodes download one at a time and keep going after you close Stremio. Sources follow your Sort by and Filters' + (sizeText && known.length < view.plan.length ? '; ' + (view.plan.length - known.length) + ' of unknown size' : '') + '.</p>';
+      if (view.plan.length) html += '<p class="imdbmod-season-note imdbmod-muted">Episodes download one at a time' +
+        (supportsHere('backgroundDownloads') ? ' and keep going after you close Stremio' : ' while the app is open') + '. Sources follow your Sort by and Filters' + (sizeText && known.length < view.plan.length ? '; ' + (view.plan.length - known.length) + ' of unknown size' : '') + '.</p>';
       html += '</div><div class="imdbmod-modal-buttons"><button type="button" class="imdbmod-action imdbmod-action-secondary" data-close>' + (view.plan.length ? 'Cancel' : 'Close') + '</button>' +
         (view.plan.length ? '<button type="button" class="imdbmod-action" data-season="go">Download ' + count + '</button>' : '') + '</div>';
     }
@@ -985,6 +999,8 @@
 
   function addSeasonButton() {
     var bar = document.querySelector('[class*="seasons-bar"]');
+    var tabs = !bar && seasonTabs();
+    if (tabs) bar = tabs.parentElement;     // phone: the button goes beside the season tabs
     var old = document.querySelector('.imdbmod-dl-seasonbtn');
     if (!bar || !seriesId()) { if (old) old.remove(); return; }
     var button = bar.querySelector(':scope > .imdbmod-dl-seasonbtn');
@@ -993,6 +1009,14 @@
       var step = bar.querySelector('[class*="step-"]');
       button = document.createElement('div');
       button.className = (step ? step.className.split(' ')[0] + ' ' : '') + 'imdbmod-dl-seasonbtn';
+      if (tabs) {
+        // A round button the height of the tab strip, in its own colours (read from the live page).
+        var look = getComputedStyle(tabs);
+        button.classList.add('imdbmod-dl-seasonbtn-tabs');
+        button.style.width = button.style.height = look.height;
+        button.style.background = look.backgroundColor;
+        button.style.borderRadius = look.borderRadius;
+      }
       button.setAttribute('role', 'button');
       button.tabIndex = 0;
       button.innerHTML = ICON.download;
@@ -1541,6 +1565,10 @@
     '.imdbmod-dl-seasonbtn { flex: none; display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--foreground-color-primary, var(--primary-foreground-color)); }',
     '.imdbmod-dl-seasonbtn svg { width: 1.35rem; height: 1.35rem; }',
     '.imdbmod-dl-seasonbtn:hover { filter: brightness(1.25); }',
+    // Phone season tabs: the row is found through our button (:has), since Stremio re-renders the
+    // header and would drop a class we put on it.
+    ':has(> .imdbmod-dl-seasonbtn-tabs) { display: flex !important; align-items: center; gap: 0.75rem; }',
+    ':has(> .imdbmod-dl-seasonbtn-tabs) > [class*="segmented-control"] { flex: 1 1 auto; min-width: 0; }',
     '.imdbmod-season .imdbmod-modal-box { width: 36rem; }',
     '.imdbmod-season-text { display: flex; align-items: center; gap: .75rem; }',
     '.imdbmod-season-spin { flex: none; width: 1.25rem; height: 1.25rem; border-radius: 50%; border: 2px solid var(--surface-background-color, var(--overlay-color)); border-top-color: var(--accent-color, var(--primary-accent-color)); animation: imdbmod-spin .8s linear infinite; }',
