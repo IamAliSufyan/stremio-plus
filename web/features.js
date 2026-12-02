@@ -1928,7 +1928,6 @@
   // episode (series), Lock and a brightness slider.
   var PLAYER_ICON = {
     lock: svg('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'),
-    episodes: svg('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M7 20h10"/>'),
     next: svg('<path d="m6 4 10 8-10 8z"/><path d="M19 5v14"/>'),
     sun: svg('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'),
   };
@@ -1936,8 +1935,9 @@
   // the bar (with their names); the rest go into the "..." menu.
   var PLAYER_BUTTONS = [
     ['M256 74.9', 'Statistics', 'menu'],
-    ['m313 231.21', 'Speed', 'speed'],               // on the bar for movies, in the menu for series
+    ['m313 231.21', 'Speed', 'bar'],
     ['M91.54 104', '', 'hide'],                      // casting (Chromecast) can't work from inside this app
+    ['M498.9 158', '', 'hide'],                      // episodes: the arrow on the right opens the same list
     ['M482.6 216.7', 'Subtitles', 'bar'],
     ['M57.48 223.57', 'Audio tracks', 'menu'],
     ['M75.852 75.852', 'Video size', 'menu'],
@@ -1960,7 +1960,6 @@
       playerStateAt = Date.now();
       window.core.getState('player').then(function (p) { playerState = p; schedule(); }, function () {});
     }
-    var series = !!(playerState && playerState.seriesInfo);
     var label = function (b, text) {
       var l = b.querySelector('.imdbmod-btn-label');
       if (text && !l) b.insertAdjacentHTML('beforeend', '<div class="imdbmod-btn-label">' + text + '</div>');
@@ -1977,7 +1976,7 @@
       if (!PLAYER_BUTTONS.some(function (p) { return d.indexOf(p[0]) === 0; })) return toMenu(b, b.title === 'Fit' || !b.title ? 'Video size' : b.title);
       PLAYER_BUTTONS.forEach(function (p) {
         if (d.indexOf(p[0]) !== 0) return;
-        var where = p[2] === 'speed' ? (series ? 'menu' : 'bar') : p[2];
+        var where = p[2];
         if (where === 'menu') return toMenu(b, p[1]);
         b.removeAttribute('data-imdbmod-menu');
         b.classList.toggle('imdbmod-hidden-button', where === 'hide');
@@ -2005,13 +2004,7 @@
       row.appendChild(b);
       return b;
     };
-    button('imdbmod-lock-button', PLAYER_ICON.lock, 'Lock', lockPlayer);
-    var series = playerState && playerState.seriesInfo;
-    var drawer = document.querySelector('[class*="side-drawer-button-layer"]');
-    if (series && drawer) button('imdbmod-episodes-button', PLAYER_ICON.episodes, 'Episodes', function () {
-      var d = document.querySelector('[class*="side-drawer-button-layer"]');
-      if (d) d.click();
-    });
+    addLockButton();
     var nextVideo = playerState && playerState.nextVideo;
     var links = nextVideo && nextVideo.deepLinks || {};
     if (links.player || links.metaDetailsStreams) {
@@ -2031,6 +2024,20 @@
       if (label.textContent !== text) label.textContent = text;
     }
     addBrightness(row);
+  }
+
+  // Lock, at the top next to the full screen button (a copy of that button).
+  function addLockButton() {
+    var full = document.querySelector('[class*="nav-bar-layer"] [title*="ullscreen"]');
+    if (!full || full.parentNode.querySelector('.imdbmod-lock-button')) return;
+    var b = document.createElement('div');
+    b.className = full.className + ' imdbmod-lock-button';
+    b.setAttribute('role', 'button');
+    b.title = 'Lock';
+    var icon = full.querySelector('svg');
+    b.innerHTML = PLAYER_ICON.lock.replace('<svg', '<svg class="' + (icon ? icon.getAttribute('class') : '') + '"');
+    b.addEventListener('click', function (e) { e.stopPropagation(); lockPlayer(); });
+    full.parentNode.insertBefore(b, full);
   }
 
   // Seconds left in the video, from the seek bar's two times (0:45 and 1:35:12).
