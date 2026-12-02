@@ -1,3 +1,4 @@
+import BackgroundTasks
 import Foundation
 import CryptoKit
 import UIKit
@@ -30,7 +31,8 @@ final class FolderPicker: NSObject, UIDocumentPickerDelegate {
 /// Files go to the app's Documents/Downloads folder, which the Files app shows under
 /// On My iPhone › Stremio Plus. Transfers run in an iOS background session: the system keeps a
 /// direct link downloading while the app is in the background or closed. A torrent comes from
-/// the streaming server inside this app, so it only moves while the app is running.
+/// the streaming server inside this app, so it only moves while the app is running; on iOS 26 a
+/// continued processing task keeps the app running after the user leaves it (see the end).
 final class Downloads: NSObject, URLSessionDownloadDelegate {
     static let shared = Downloads()
     static let sessionID = "io.github.iamalisufyan.stremioplus.downloads"
@@ -88,6 +90,17 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
                 for d in self.state.items where d.status == "running" && !live.contains(d.id) { self.start(d.id) }
                 self.runQueue()
             }
+        }
+        // A torrent left running (the app was reopened, or iOS refused while it wasn't in front)
+        // gets its background task once the app is in front.
+        for (name, value) in [(UIApplication.protectedDataWillBecomeUnavailableNotification, true),
+                              (UIApplication.protectedDataDidBecomeAvailableNotification, false)] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { _ in
+                self.q.async { self.locked = value; self.updateBackgroundTask() }
+            }
+        }
+        NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: nil) { _ in
+            self.q.async { if self.state.items.contains(where: { $0.status == "running" && self.isTorrent($0) }) { self.keepRunning() } }
         }
     }
 
@@ -188,6 +201,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         state.items[i].status = "running"
         state.items[i].error = ""
         task.resume()
+        if isTorrent(state.items[i]) { keepRunning() }
     }
 
     private func withTask(_ id: String, _ body: @escaping (URLSessionDownloadTask) -> Void) {
@@ -257,6 +271,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         } else {
             lastTick[id] = (now, totalBytesWritten)
         }
+        updateBackgroundTask()
     }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
@@ -569,5 +584,94 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
 
     private func save() {
         if let data = try? JSONEncoder().encode(state) { try? data.write(to: stateURL, options: .atomic) }
+        updateBackgroundTask()
+    }
+
+    // MARK: - Torrents after leaving the app (iOS 26, on q)
+
+    // A torrent download reads from the streaming server inside this app, so iOS suspending the
+    // app stops it. A continued processing task, started while the user is in the app, keeps the
+    // app running after they leave it; iOS shows its progress (and a stop button) on the Lock
+    // Screen and in the Dynamic Island. Swiping the app away still stops it.
+    private static let taskPrefix = "io.github.iamalisufyan.stremioplus.torrent."   // Info.plist: ...torrent.*
+    private var bgTask: AnyObject?          // the running BGContinuedProcessingTask
+    private var bgAsking = false
+    private var bgShown = ""
+    private var bgShownAt = Date.distantPast
+    private var locked = false              // the phone is locked (its files are locked too)
+
+    private func isTorrent(_ d: Item) -> Bool { URL(string: d.url)?.host == "127.0.0.1" }
+
+    /// Asks iOS for a task, unless one is running or being asked for. Only works while the app is
+    /// in front, which is when the user starts or resumes a download.
+    private func keepRunning() {
+        guard #available(iOS 26, *), bgTask == nil, !bgAsking else { return }
+        bgAsking = true
+        let id = Self.taskPrefix + UUID().uuidString
+        DispatchQueue.main.async {
+            let registered = BGTaskScheduler.shared.register(forTaskWithIdentifier: id, using: nil) { task in
+                guard let task = task as? BGContinuedProcessingTask else { return task.setTaskCompleted(success: false) }
+                self.q.async { self.began(task) }
+            }
+            let request = BGContinuedProcessingTaskRequest(identifier: id, title: "Downloading", subtitle: "Starting")
+            request.strategy = .fail
+            do {
+                guard registered else { throw Failure(status: 500, message: "not registered") }
+                try BGTaskScheduler.shared.submit(request)
+            } catch {
+                self.log.error("No background task for torrents: \(String(describing: error), privacy: .public)")
+                self.q.async { self.bgAsking = false }
+            }
+        }
+    }
+
+    @available(iOS 26, *)
+    private func began(_ task: BGContinuedProcessingTask) {
+        bgAsking = false
+        bgTask = task
+        bgShown = ""
+        task.progress.totalUnitCount = 1000
+        task.expirationHandler = { self.q.async { self.expired(task) } }
+        updateBackgroundTask()
+    }
+
+    /// iOS ended the task, or the user pressed its stop button: pause the torrents (Resume carries
+    /// on later) rather than let them fail when the app is suspended.
+    @available(iOS 26, *)
+    private func expired(_ task: BGContinuedProcessingTask) {
+        guard bgTask === task else { return }
+        bgTask = nil
+        for d in state.items where d.status == "running" && isTorrent(d) { _ = try? pause(d.id) }
+        task.setTaskCompleted(success: false)
+    }
+
+    /// Shows the torrents' progress on the task, and ends it when none is left to download.
+    private func updateBackgroundTask() {
+        guard #available(iOS 26, *), let task = bgTask as? BGContinuedProcessingTask else { return }
+        let running = state.items.filter { $0.status == "running" && isTorrent($0) }
+        if running.isEmpty && queuedCount() == 0 {
+            bgTask = nil
+            task.setTaskCompleted(success: !state.items.contains { $0.status == "error" && isTorrent($0) })
+            return
+        }
+        guard !running.isEmpty else { return }       // between two episodes of a season
+        let total = running.reduce(Int64(0)) { $0 + $1.total }, done = running.reduce(Int64(0)) { $0 + $1.downloaded }
+        if total > 0 { task.progress.completedUnitCount = min(1000, done * 1000 / total) }
+        // The bar shows the progress. While the phone is unlocked the text changes only when the
+        // videos or the size do, since each new text opens the Dynamic Island wide again. While it's
+        // locked, the Lock Screen card also shows what's downloaded and the speed.
+        let title = running.count == 1 ? running[0].file : "\(running.count) videos"
+        let size = { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) }
+        var subtitle = total > 0 ? size(total) : "Starting"
+        if locked {
+            let speed = running.reduce(Int64(0)) { $0 + $1.speed }
+            subtitle = (total > 0 ? "\(size(done)) of \(size(total))" : size(done)) + " · \(size(speed))/s"
+            if Date().timeIntervalSince(bgShownAt) < 2 { return }
+        }
+        if title + subtitle != bgShown {
+            bgShown = title + subtitle
+            bgShownAt = Date()
+            task.updateTitle(title, subtitle: subtitle)
+        }
     }
 }
