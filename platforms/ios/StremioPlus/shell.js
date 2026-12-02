@@ -53,5 +53,20 @@
     seek: function (seconds) {
       window.chrome.webview.postMessage({ type: 6, args: ['mpv-command', ['seek', String(seconds), 'relative']] });
     },
+    // The player's brightness slider (features.js): sets the screen's brightness (0 to 1) and
+    // answers with it; without a value it only answers. The app puts it back when the player closes.
+    brightness: function (value) {
+      return new Promise(function (resolve) {
+        var id = ++brightnessCalls;
+        brightnessReplies[id] = resolve;
+        window.chrome.webview.postMessage({ type: 6, args: ['imdbmod-brightness', { id: id, value: value == null ? null : value }] });
+      });
+    },
+  };
+  var brightnessCalls = 0, brightnessReplies = {};
+  window.__plusBrightness = function (id, value) {
+    var resolve = brightnessReplies[id];
+    delete brightnessReplies[id];
+    if (resolve) resolve(value);
   };
 })();

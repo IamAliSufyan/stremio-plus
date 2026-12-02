@@ -822,7 +822,8 @@
       ['localFiles', 'Local files in the Library', "Videos you downloaded and folders you add, played in Stremio's player."]] },
     { title: 'Board and title pages', rows: [
       ['homeRows', 'Edit home rows', "Hide and reorder the Board's rows (Edit home rows, at the end of the Board). When off, the Board shows Stremio's own rows and order."],
-      ['similar', 'More like this', 'A row of similar titles on every movie and series page.']] },
+      ['similar', 'More like this', 'A row of similar titles on every movie and series page.'],
+      ['spotlight', 'Spotlight', "Stremio's own large featured titles at the top of the Board, with Play and Library buttons. Saved in your Stremio account, so it shows in every Stremio app you use."]] },
     { title: 'Sources', rows: [
       ['sourceTools', 'Sort, filters and icons', 'Sort by, Filters and a search box above the sources list, with seeders, size and source shown as icons.'],
       ['sourceDownload', 'Download button on each source', 'Download a source without playing it first.'],
@@ -832,6 +833,27 @@
       ['audio', 'Audio delay, night mode and dialogue boost', "A button in the player's bottom bar."]] },
   ];
   var helperSettings = null;                        // { version, downloadsDir, menuBarIcon } from the helper
+
+  // Stremio's own Board spotlight is a setting of the Stremio account (boardSpotlight), with no
+  // switch in Stremio's settings; this is that switch.
+  var spotlightOn = false;
+  function readSpotlight() {
+    if (!window.core || !window.core.getState) return;
+    window.core.getState('ctx').then(function (ctx) {
+      var b = ctx && ctx.profile && ctx.profile.settings && ctx.profile.settings.boardSpotlight;
+      var now = !!(b && b.enabled);
+      if (now !== spotlightOn) { spotlightOn = now; schedule(); }
+    }, function () {});
+  }
+  function setSpotlight(enabled) {
+    window.core.getState('ctx').then(function (ctx) {
+      var settings = ctx.profile.settings;
+      var b = Object.assign({ catalogs: [], showCatalogRows: true }, settings.boardSpotlight, { enabled: enabled });
+      window.core.dispatch({ action: 'Ctx', args: { action: 'UpdateSettings', args: Object.assign({}, settings, { boardSpotlight: b }) } });
+      spotlightOn = enabled;
+      schedule();
+    });
+  }
 
   // On a phone Stremio's Settings is a list (a "hub") that it shows for any address it doesn't
   // know, so our pages there live at the Interface page's address: #/settings/interface?plus=...
@@ -940,7 +962,7 @@
       var groups = FEATURE_GROUPS.map(function (g) {
         var rows = g.rows.filter(function (r) { return supports(r[0]); });
         return rows.length ? settingsSection(C, g.title, rows.map(function (r) {
-          return settingsRow(C, r[0], r[1], r[2], settingsToggle(C, r[0], r[1], on(r[0])));
+          return settingsRow(C, r[0], r[1], r[2], settingsToggle(C, r[0], r[1], r[0] === 'spotlight' ? spotlightOn : on(r[0])));
         }).join('')) : '';
       }).join('');
       if (!supports('downloads')) return head + groups;
@@ -1037,6 +1059,7 @@
     var page = pane && pane.querySelector('.imdbmod-settings-page');
     if (!which || !pane || !C.complete) { if (page) page.remove(); return; }
     if (!helperSettings) { helperSettings = {}; loadHelperSettings(); }
+    if (which === 'stremio-plus') readSpotlight();
     if (!page) {
       page = document.createElement('div');
       page.className = C.pageContainer + ' imdbmod-settings-page';
@@ -1071,6 +1094,7 @@
     if (sw) {
       var key = sw.getAttribute('data-feature');
       if (key === 'menuBarIcon') return loadHelperSettings({ menuBarIcon: sw.getAttribute('aria-checked') !== 'true' }).then(schedulePush);
+      if (key === 'spotlight') return setSpotlight(!spotlightOn);
       window.imdbmodSetFeature(key, !on(key));
       return schedule();
     }
@@ -1670,6 +1694,7 @@
       });
       bar.insertBefore(tab, bar.lastElementChild);
     }
+    addSearchTab(bar);
     // The picture, kept in step with the profile.
     var avatar = toggle.querySelector('[class*="avatar"]');
     var icon = tab.firstElementChild;
@@ -1693,6 +1718,27 @@
     var on = open || /^#\/(calendar|settings|addons)/.test(location.hash);
     tab.classList.toggle('selected', on);
     bar.classList.toggle('imdbmod-profile-open', open);
+    var search = bar.querySelector('.imdbmod-search-tab');
+    if (search) search.classList.toggle('selected', /^#\/search/.test(location.hash));
+  }
+
+  // Search, as a tab of its own after Discover (a copy of the Discover tab with Stremio's search
+  // icon). The search field at the top then shows on the Search screen only.
+  function addSearchTab(bar) {
+    if (bar.querySelector('.imdbmod-search-tab')) return;
+    var discover = bar.querySelector('a[href="#/discover"]');
+    var icon = document.querySelector('[class*="search-bar"] [class*="submit-button"] svg');
+    if (!discover || !icon) return;
+    var tab = discover.cloneNode(true);
+    tab.setAttribute('href', '#/search');
+    tab.classList.remove('selected');
+    tab.classList.add('imdbmod-search-tab');
+    tab.title = 'Search';
+    var label = tab.querySelector('[class*="label"]');
+    if (label) label.textContent = 'Search';
+    var old = tab.querySelector('svg');
+    if (old) { var svg = icon.cloneNode(true); svg.setAttribute('class', old.getAttribute('class')); old.replaceWith(svg); }
+    discover.parentNode.insertBefore(tab, discover.nextSibling);
   }
 
   // Calendar, at the top of the profile menu's links (copy of its Settings link).
@@ -1701,6 +1747,7 @@
     document.querySelectorAll('[class*="nav-menu-container"] a[href="#/settings"]').forEach(function (settings) {
       if (tabIcon && !settings.parentNode.querySelector('.imdbmod-menu-calendar')) addCalendarLink(settings, tabIcon);
     });
+    if (phoneApp) document.querySelectorAll('[class*="nav-menu-container"]').forEach(addProfileExtras);
     // "Install app" installs Stremio's web app; this already is the app.
     document.querySelectorAll('[class*="nav-menu-container"] [class*="nav-menu-option-label"]').forEach(function (label) {
       if (label.textContent.trim() !== 'Install app') return;
@@ -1719,6 +1766,117 @@
     var label = link.querySelector('[class*="label"]');
     if (label) label.textContent = 'Calendar';
     settings.parentNode.insertBefore(link, settings);
+  }
+
+  // The Profile page, like a phone app's "My" tab: Continue watching at the top and Downloads
+  // first in the list (it opens the Downloads sheet).
+  function addProfileExtras(menu) {
+    var settings = menu.querySelector('a[href="#/settings"]');
+    if (settings && !menu.querySelector('.imdbmod-menu-downloads')) {
+      var dl = settings.cloneNode(true);
+      dl.removeAttribute('href');
+      dl.setAttribute('role', 'button');
+      dl.classList.add('imdbmod-menu-downloads');
+      dl.title = 'Downloads';
+      var icon = dl.querySelector('svg');
+      var top = document.querySelector('.imdbmod-dl-nav svg');
+      if (icon && top) { var svg = top.cloneNode(true); svg.setAttribute('class', icon.getAttribute('class')); icon.replaceWith(svg); }
+      var label = dl.querySelector('[class*="label"]');
+      if (label) label.textContent = 'Downloads';
+      dl.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (window.imdbmodOpenDownloads) window.imdbmodOpenDownloads();
+      });
+      settings.parentNode.insertBefore(dl, settings.parentNode.firstChild);
+    }
+    var info = menu.querySelector('[class*="user-info-container"]');
+    var section = menu.querySelector('[class*="nav-menu-section"]');
+    if (!info || !section || menu.querySelector('.imdbmod-profile-recent') || !window.core || !window.core.getState) return;
+    var box = document.createElement('div');
+    box.className = section.className + ' imdbmod-profile-recent';
+    info.parentNode.insertBefore(box, info.nextSibling);
+    window.core.getState('continue_watching_preview').then(function (state) {
+      var items = (state && state.items || []).slice(0, 20);
+      if (!items.length) { box.remove(); return; }
+      box.innerHTML = '<div class="imdbmod-profile-recent-title">Continue watching</div><div class="imdbmod-profile-recent-list">' +
+        items.map(function (it) {
+          var links = it.deepLinks || {};
+          var href = links.player || links.metaDetailsStreams || links.metaDetailsVideos || '';
+          var progress = Math.max(0, Math.min(100, Number(it.progress) || 0));
+          return '<a class="imdbmod-profile-recent-item" href="' + esc(href) + '" title="' + esc(it.name) + '">' +
+            '<img loading="lazy" src="' + esc(it.poster || '') + '" alt="">' +
+            (progress ? '<div class="imdbmod-profile-recent-progress"><div style="width:' + progress + '%"></div></div>' : '') + '</a>';
+        }).join('') + '</div>';
+    }, function () { box.remove(); });
+    // Opening a title closes the Profile page.
+    box.addEventListener('click', function (e) {
+      if (!e.target.closest('a[href]')) return;
+      setTimeout(function () {
+        var t = menu.closest('[class*="menu-toggle"]');
+        if (t && t.classList.contains('active')) t.click();
+      }, 0);
+    });
+  }
+
+  // Board: Movies and Series chips above the rows (Stremio's own chip buttons), like the Shows
+  // and Films filters of phone video apps. Rows of the other kind hide; mixed rows (Continue
+  // watching) keep only that kind's titles.
+  var boardType = '';
+  try { boardType = sessionStorage.getItem('imdbmod-board-type') || ''; } catch (e) {}
+  var chipClasses;
+  function findChipClasses() {
+    if (chipClasses) return chipClasses;
+    var c = {};
+    [].forEach.call(document.styleSheets, function (sheet) {
+      var rules; try { rules = sheet.cssRules; } catch (e) { return; }
+      [].forEach.call(rules || [], function (r) {
+        var m = /^\.(button-[\w-]+)\.(chip-[\w-]+)\.(active-[\w-]+)$/.exec(r.selectorText || '');
+        if (m) { c.button = m[1]; c.chip = m[2]; c.active = m[3]; }
+        m = /^\.(chips-[\w-]+)\.(chip-[\w-]+)$/.exec(r.selectorText || '');
+        if (m) c.chips = m[1] + ' ' + m[2];
+      });
+    });
+    if (c.button && c.chips) chipClasses = c;
+    return chipClasses;
+  }
+  // The rows of the Board on screen (Stremio keeps other screens' Boards hidden), hidden ones too.
+  function boardRows() {
+    var isRow = function (el) { return /(^|\s)board-row-[A-Za-z0-9_]+(\s|$)/.test(el.className); };
+    var shown = [].filter.call(document.querySelectorAll('[class*="board-row-"]'), function (el) {
+      return isRow(el) && el.getBoundingClientRect().height > 0;
+    })[0] || [].filter.call(document.querySelectorAll('.imdbmod-board-chips'), function (el) { return el.getBoundingClientRect().height > 0; })[0];
+    return shown ? [].filter.call(shown.parentNode.children, isRow) : [];
+  }
+  function addBoardChips() {
+    var C = findChipClasses();
+    var rows = boardRows();
+    if (!C || !rows.length) return;
+    var box = rows[0].parentNode;
+    var chips = box.querySelector(':scope > .imdbmod-board-chips');
+    if (!chips) {
+      chips = document.createElement('div');
+      chips.className = C.chips + ' imdbmod-board-chips';
+      chips.innerHTML = [['', 'All'], ['movie', 'Movies'], ['series', 'Series']].map(function (t) {
+        return '<div tabindex="0" role="button" class="' + C.button + ' ' + C.chip + '" data-type="' + t[0] + '">' + t[1] + '</div>';
+      }).join('');
+      chips.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-type]');
+        if (!b) return;
+        boardType = b.getAttribute('data-type');
+        try { sessionStorage.setItem('imdbmod-board-type', boardType); } catch (err) {}
+        schedule();
+      });
+    }
+    if (chips.nextElementSibling !== rows[0]) box.insertBefore(chips, rows[0]);
+    chips.querySelectorAll('[data-type]').forEach(function (b) { b.classList.toggle(C.active, b.getAttribute('data-type') === boardType); });
+    rows.forEach(function (row) {
+      var links = [].slice.call(row.querySelectorAll('a[href*="#/detail/"]'));
+      var typeOf = function (a) { return (/#\/detail\/([^/]+)/.exec(a.getAttribute('href')) || [])[1]; };
+      var match = links.filter(function (a) { return typeOf(a) === boardType; });
+      row.classList.toggle('imdbmod-type-hidden', !!boardType && links.length > 0 && !match.length);
+      links.forEach(function (a) { a.classList.toggle('imdbmod-type-hidden', !!boardType && typeOf(a) !== boardType); });
+    });
   }
 
   // The content now runs under the glass tab bar: its scrolling lists get room at the end, so the
@@ -1766,6 +1924,137 @@
     });
   }
 
+  // Player extras, like phone video apps: names under the main buttons, Episodes and Next
+  // episode (series), Lock and a brightness slider.
+  var PLAYER_ICON = {
+    lock: svg('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'),
+    episodes: svg('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M7 20h10"/>'),
+    next: svg('<path d="m6 4 10 8-10 8z"/><path d="M19 5v14"/>'),
+    sun: svg('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'),
+  };
+  // Stremio's buttons have no names; their icons tell them apart.
+  var CAST_ICON = 'M91.54 104';
+  var PLAYER_LABELS = [['m313 231.21', 'Speed'], ['M482.6 216.7', 'Subtitles'], ['M57.48 223.57', 'Audio']];
+  var playerState = null, playerStateFor = '', playerStateAt = 0;
+
+  function addPlayerExtras() {
+    var row = document.querySelector('[class*="control-bar-buttons-container"]');
+    if (!row) return;
+    var sample = row.querySelector('[class*="control-bar-button"]:not(.imdbmod-skip)');
+    if (!sample) return;
+    var iconClass = (sample.querySelector('svg') || {}).getAttribute ? sample.querySelector('svg').getAttribute('class') : '';
+    // What's playing: a series (Episodes) with a next episode (Next episode).
+    // (Asked again every few seconds: the series' episodes load after the video starts.)
+    if ((playerStateFor !== location.hash || Date.now() - playerStateAt > 5000) && window.core && window.core.getState) {
+      if (playerStateFor !== location.hash) playerState = null;
+      playerStateFor = location.hash;
+      playerStateAt = Date.now();
+      window.core.getState('player').then(function (p) { playerState = p; schedule(); }, function () {});
+    }
+    row.querySelectorAll('[class*="control-bar-buttons-menu-container"] > [class*="control-bar-button"]').forEach(function (b) {
+      if (b.querySelector('.imdbmod-btn-label')) return;
+      var d = (b.querySelector('path') || { getAttribute: function () { return ''; } }).getAttribute('d') || '';
+      PLAYER_LABELS.forEach(function (l) {
+        if (d.indexOf(l[0]) === 0) b.insertAdjacentHTML('beforeend', '<div class="imdbmod-btn-label">' + l[1] + '</div>');
+      });
+      // Casting (Chromecast) can't work from inside this app.
+      if (d.indexOf(CAST_ICON) === 0) b.classList.add('imdbmod-hidden-button');
+    });
+    var button = function (cls, icon, label, onClick) {
+      var b = row.querySelector('.' + cls);
+      if (b) return b;
+      b = document.createElement('div');
+      b.className = sample.className.replace(/\bdisabled\b/, '') + ' imdbmod-player-extra ' + cls;
+      b.setAttribute('role', 'button');
+      b.tabIndex = -1;
+      b.innerHTML = icon.replace('<svg', '<svg class="' + iconClass + '"') + '<div class="imdbmod-btn-label">' + label + '</div>';
+      b.addEventListener('click', function (e) { e.stopPropagation(); onClick(); });
+      row.appendChild(b);
+      return b;
+    };
+    button('imdbmod-lock-button', PLAYER_ICON.lock, 'Lock', lockPlayer);
+    var series = playerState && playerState.seriesInfo;
+    var drawer = document.querySelector('[class*="side-drawer-button-layer"]');
+    if (series && drawer) button('imdbmod-episodes-button', PLAYER_ICON.episodes, 'Episodes', function () {
+      var d = document.querySelector('[class*="side-drawer-button-layer"]');
+      if (d) d.click();
+    });
+    var nextVideo = playerState && playerState.nextVideo;
+    var links = nextVideo && nextVideo.deepLinks || {};
+    if (links.player || links.metaDetailsStreams) {
+      // The way Stremio's own "next video" popup does it: tell the player, keep the streams page
+      // under it in history, then open the next episode.
+      var next = button('imdbmod-next-button', PLAYER_ICON.next, 'Next episode', function () {
+        var v = playerState && playerState.nextVideo, l = v && v.deepLinks || {};
+        if (!l.player && !l.metaDetailsStreams) return;
+        try { window.core.dispatch({ action: 'Player', args: { action: 'NextVideo' } }, 'player'); } catch (e) {}
+        if (l.metaDetailsStreams && l.player) { location.replace(l.metaDetailsStreams); location.href = l.player; }
+        else location.href = l.player || l.metaDetailsStreams;
+      });
+      // The last seconds count down, as the episode plays straight into the next one.
+      var left = timeLeft();
+      var text = left != null && left <= 30 ? 'Next episode in ' + Math.max(0, Math.ceil(left)) : 'Next episode';
+      var label = next.querySelector('.imdbmod-btn-label');
+      if (label.textContent !== text) label.textContent = text;
+    }
+    addBrightness(row);
+  }
+
+  // Seconds left in the video, from the seek bar's two times (0:45 and 1:35:12).
+  function timeLeft() {
+    var labels = document.querySelectorAll('[class*="seek-bar"] [class*="label"]');
+    if (labels.length < 2) return null;
+    var secs = function (t) {
+      var parts = String(t).trim().split(':').map(Number);
+      if (parts.some(isNaN)) return NaN;
+      return parts.reduce(function (sum, n) { return sum * 60 + n; }, 0);
+    };
+    var now = secs(labels[0].textContent), total = secs(labels[labels.length - 1].textContent);
+    return isNaN(now) || isNaN(total) || !total ? null : total - now;
+  }
+
+  function addBrightness(row) {
+    var host = window.imdbmodHost;
+    if (!host || !host.brightness || row.querySelector('.imdbmod-brightness')) return;
+    var box = document.createElement('div');
+    box.className = 'imdbmod-brightness';
+    box.innerHTML = PLAYER_ICON.sun.replace('<svg', '<svg style="order: 1"') + '<input type="range" min="0" max="1" step="0.01" aria-label="Brightness">';
+    var input = box.querySelector('input');
+    ['click', 'pointerdown', 'mousedown', 'touchstart'].forEach(function (t) { box.addEventListener(t, function (e) { e.stopPropagation(); }); });
+    input.addEventListener('input', function () { host.brightness(Number(input.value)); });
+    host.brightness().then(function (v) { if (typeof v === 'number') input.value = v; });
+    row.appendChild(box);
+  }
+
+  // Lock: the screen ignores touches until it's unlocked. A tap shows the unlock button.
+  function lockPlayer() {
+    if (document.querySelector('.imdbmod-lock')) return;
+    var overlay = document.createElement('div');
+    overlay.className = 'imdbmod-lock';
+    overlay.innerHTML = '<div class="imdbmod-lock-unlock" role="button">' + PLAYER_ICON.lock + '<div>Screen locked</div><div class="imdbmod-lock-hint">Tap to unlock</div></div>';
+    var hideTimer;
+    var show = function () {
+      overlay.classList.add('imdbmod-lock-show');
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(function () { overlay.classList.remove('imdbmod-lock-show'); }, 3000);
+    };
+    ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'mousemove', 'touchstart', 'touchend', 'dblclick'].forEach(function (t) {
+      overlay.addEventListener(t, function (e) { e.stopPropagation(); });
+    });
+    overlay.addEventListener('click', function (e) {
+      e.stopPropagation();
+      if (e.target.closest('.imdbmod-lock-unlock') && overlay.classList.contains('imdbmod-lock-show')) return unlockPlayer();
+      show();
+    });
+    document.documentElement.classList.add('imdbmod-locked');
+    document.body.appendChild(overlay);
+    show();
+  }
+  function unlockPlayer() {
+    document.documentElement.classList.remove('imdbmod-locked');
+    document.querySelectorAll('.imdbmod-lock').forEach(function (o) { o.remove(); });
+  }
+
   if (phoneApp) {
     var phoneStyle = document.createElement('style');
     phoneStyle.textContent = [
@@ -1797,6 +2086,11 @@
       '  .imdbmod-phone-app [class*="main-nav-bars-container"] > [class*="vertical-nav-bar"] > .imdbmod-profile-tab.selected {',
       '    background-color: color-mix(in srgb, var(--foreground-color-primary) 14%, transparent) !important; }',
       '  .imdbmod-phone-app [class*="vertical-nav-bar"]:not(.imdbmod-profile-open) > .selected [class*="label"], .imdbmod-phone-app [class*="vertical-nav-bar"] > .imdbmod-profile-tab.selected [class*="label"] { font-weight: 700 !important; }',
+      // The current tab's icon and name are white (Stremio colours them with its accent).
+      '  .imdbmod-phone-app [class*="vertical-nav-bar"]:not(.imdbmod-profile-open) > .selected svg, .imdbmod-phone-app [class*="vertical-nav-bar"]:not(.imdbmod-profile-open) > .selected [class*="label"],',
+      '  .imdbmod-phone-app [class*="vertical-nav-bar"] > .imdbmod-profile-tab.selected [class*="label"] { color: var(--foreground-color-primary) !important; }',
+      // Search has its own tab: the search field at the top shows on the Search screen only.
+      '  .imdbmod-phone-app:not(.imdbmod-on-search) [class*="horizontal-nav-bar"] [class*="search-bar-container"] { visibility: hidden; }',
       // While the Profile page is open, the tab of the screen under it isn't the current one.
       '  .imdbmod-phone-app .imdbmod-profile-open > .selected:not(.imdbmod-profile-tab) svg, .imdbmod-phone-app .imdbmod-profile-open > .selected:not(.imdbmod-profile-tab) [class*="label"] { color: var(--foreground-color-secondary) !important; opacity: .6; }',
       '  .imdbmod-phone-app .imdbmod-tabbar-space { padding-bottom: var(--imdbmod-tabbar-space) !important; }',
@@ -1804,7 +2098,7 @@
       '  .imdbmod-profile-tab .imdbmod-profile-avatar { flex: 0 0 auto; box-sizing: border-box; width: 1.75rem; height: 1.75rem; margin: 0;',
       '    border: 2px solid transparent; border-radius: 50%; overflow: hidden; opacity: .6; }',
       '  .imdbmod-profile-tab .imdbmod-profile-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }',
-      '  .imdbmod-profile-tab.selected .imdbmod-profile-avatar { opacity: 1; border-color: var(--accent-background-color); }',
+      '  .imdbmod-profile-tab.selected .imdbmod-profile-avatar { opacity: 1; border-color: var(--foreground-color-primary); }',
       // The profile button at the top stays (it opens and closes the menu) but out of sight. Its
       // menu becomes the Profile page: the whole screen, scrolling, behind the tab bar.
       '  .imdbmod-phone-app [class*="horizontal-nav-bar"] [class*="menu-toggle"] { position: absolute; right: 0; top: 0; width: 1px; height: 1px;',
@@ -1814,7 +2108,44 @@
       '    padding: calc(var(--safe-area-inset-top) + 1rem) .5rem var(--imdbmod-tabbar-space); animation: none;',
       '    background: linear-gradient(41deg, var(--background-color-primary) 0%, var(--background-color-secondary) 100%); }',
       '}',
-      '@media (min-width: 641px) { .imdbmod-profile-tab { display: none !important; } }',   // landscape: Stremio's side bar, as it is
+      '@media (min-width: 641px) { .imdbmod-profile-tab, .imdbmod-search-tab { display: none !important; } }',
+      // Board: Movies / Series chips, and what they hide.
+      '.imdbmod-board-chips { margin: .5rem 0 1rem; padding: 0 .25rem; }',
+      '.imdbmod-board-chips > [data-type] { padding: .6rem 1.25rem; font-weight: 500; }',
+      '.imdbmod-type-hidden { display: none !important; }',
+      // Profile page: Continue watching posters under the profile.
+      '.imdbmod-profile-recent { padding: 1rem 0 1.25rem; }',
+      '.imdbmod-profile-recent-title { padding: 0 1rem .75rem; font-size: 1.1rem; font-weight: 600; color: var(--foreground-color-primary); }',
+      '.imdbmod-profile-recent-list { display: flex; gap: .75rem; overflow-x: auto; padding: 0 1rem; scrollbar-width: none; }',
+      '.imdbmod-profile-recent-list::-webkit-scrollbar { display: none; }',
+      '.imdbmod-profile-recent-item { position: relative; flex: 0 0 auto; width: 6.5rem; height: calc(6.5rem * var(--poster-shape-ratio)); border-radius: var(--border-radius);',
+      '  overflow: hidden; background-color: var(--surface-background-color); }',
+      '.imdbmod-profile-recent-item img { width: 100%; height: 100%; object-fit: cover; display: block; }',
+      '.imdbmod-profile-recent-progress { position: absolute; left: .5rem; right: .5rem; bottom: .5rem; height: .25rem; border-radius: .25rem; background-color: color-mix(in srgb, var(--foreground-color-primary) 30%, transparent); overflow: hidden; }',
+      '.imdbmod-profile-recent-progress > div { height: 100%; background-color: var(--foreground-color-primary); }',
+      // Player: names next to the main buttons.
+      '.imdbmod-phone-app [class*="control-bar-buttons-container"] [class*="control-bar-button"]:has(> .imdbmod-btn-label) { width: auto !important; gap: .4rem; padding: 0 .6rem; flex-direction: row; }',
+      '.imdbmod-phone-app .imdbmod-hidden-button { display: none !important; }',
+      '.imdbmod-phone-app .imdbmod-btn-label { font-size: .95rem; font-weight: 500; white-space: nowrap; color: var(--player-foreground-color, var(--foreground-color-primary)); }',
+      // Brightness: a slider on the left, shown with the other controls.
+      '.imdbmod-brightness { position: fixed; left: calc(env(safe-area-inset-left, 0px) + 1.5rem); top: 52%; transform: translateY(-50%); display: flex; flex-direction: column; align-items: center; gap: .75rem;',
+      '  width: 2.5rem; color: var(--player-foreground-color, var(--foreground-color-primary)); }',
+      '.imdbmod-brightness svg { width: 1.5rem; height: 1.5rem; flex: 0 0 auto; }',
+      // A slider turned upright (higher is brighter): a thin track and a round knob.
+      '.imdbmod-brightness::before { content: ""; display: block; height: 7rem; }',
+      '.imdbmod-brightness input { position: absolute; top: 3.5rem; left: 50%; width: 7rem; height: 2rem; margin: 0; transform: translate(-50%, -50%) rotate(-90deg);',
+      '  -webkit-appearance: none; appearance: none; background: transparent; }',
+      '.imdbmod-brightness input::-webkit-slider-runnable-track { height: .3rem; border-radius: .3rem; background-color: color-mix(in srgb, var(--foreground-color-primary) 35%, transparent); }',
+      '.imdbmod-brightness input::-webkit-slider-thumb { -webkit-appearance: none; width: 1.1rem; height: 1.1rem; margin-top: -.4rem; border-radius: 50%; background-color: var(--foreground-color-primary); }',
+      // Lock: the controls go, and a tap shows the unlock button.
+      '.imdbmod-locked [class*="player-container"] [class*="nav-bar-layer"], .imdbmod-locked [class*="player-container"] [class*="control-bar-layer"],',
+      '.imdbmod-locked [class*="player-container"] [class*="side-drawer-button-layer"], .imdbmod-locked [class*="player-container"] [class*="menu-layer"] { opacity: 0 !important; pointer-events: none !important; }',
+      '.imdbmod-lock { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; }',
+      '.imdbmod-lock-unlock { display: flex; flex-direction: column; align-items: center; gap: .4rem; padding: 1.25rem 1.75rem; border-radius: var(--border-radius);',
+      '  background-color: var(--overlay-background-color, rgba(0, 0, 0, .6)); color: var(--foreground-color-primary); font-weight: 600; opacity: 0; transition: opacity .2s; }',
+      '.imdbmod-lock-unlock svg { width: 2.25rem; height: 2.25rem; }',
+      '.imdbmod-lock-hint { font-size: .85rem; font-weight: 400; color: var(--foreground-color-secondary); }',
+      '.imdbmod-lock.imdbmod-lock-show .imdbmod-lock-unlock { opacity: 1; }',   // landscape: Stremio's side bar, as it is
       // Player: Stremio's play/pause button moves to the middle of the screen, bigger, between
       // back and forward 10 s; the rest of its row is centred under the seek bar. Mute goes:
       // the phone's volume buttons do that.
@@ -1841,7 +2172,10 @@
       scheduled = false;
       if (isBoard()) applyRows();
       if (phoneLayout()) { addProfileTab(); padUnderTabBar(); }
-      if (phoneApp && isPlayer()) addSkipButtons();
+      if (phoneApp && isPlayer()) { addSkipButtons(); addPlayerExtras(); }
+      else if (phoneApp) unlockPlayer();
+      if (phoneApp) document.documentElement.classList.toggle('imdbmod-on-search', /^#\/search/.test(location.hash));
+      if (phoneLayout() && isBoard()) addBoardChips();
       addSimilarRow();
       addLocalFiles();
       addSettings();

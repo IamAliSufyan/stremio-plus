@@ -103,6 +103,7 @@ final class ShellView: UIView, WKNavigationDelegate, WKScriptMessageHandler {
         // orientation lock on), and the app turns back when the player closes.
         if inPlayer && !wasInPlayer { setFullscreen(true) }
         if !inPlayer && AppDelegate.orientations == .landscape { setFullscreen(false) }   // left the player
+        if !inPlayer && wasInPlayer { bridge?.restoreBrightness() }
         reportFullscreen()
         backgroundColor = inPlayer ? .black : UIColor(named: "LaunchBackground")
         video.isHidden = !inPlayer

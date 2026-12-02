@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import WebKit
 import Libmpv
 import os
@@ -23,6 +24,8 @@ final class ShellBridge: NSObject, WKScriptMessageHandler {
     /// The page asked for full screen on (true) or off.
     var onFullscreen: ((Bool) -> Void)?
     private var observed = Set<String>()
+    /// The screen's brightness before the player's slider changed it.
+    private var brightnessBefore: CGFloat?
     private var opening = false
     private let log = Logger(subsystem: "io.github.iamalisufyan.stremioplus", category: "shell")
 
@@ -60,6 +63,18 @@ final class ShellBridge: NSObject, WKScriptMessageHandler {
             // The player's full screen button. On a phone that means landscape (ShellView).
             if let fullscreen = (arg as? [String: Any])?["fullscreen"] as? Bool {
                 DispatchQueue.main.async { [weak self] in self?.onFullscreen?(fullscreen) }
+            }
+        case "imdbmod-brightness":
+            // The player's brightness slider (features.js, through shell.js).
+            guard let a = arg as? [String: Any], let id = a["id"] as? Int else { return }
+            let value = (a["value"] as? NSNumber)?.doubleValue
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let screen = self.web?.window?.windowScene?.screen else { return }
+                if let value {
+                    if self.brightnessBefore == nil { self.brightnessBefore = screen.brightness }
+                    screen.brightness = CGFloat(max(0, min(1, value)))
+                }
+                self.web?.evaluateJavaScript("window.__plusBrightness&&window.__plusBrightness(\(id), \(Double(screen.brightness)))")
             }
         default:
             log.info("Not handled: \(method, privacy: .public)")   // e.g. window calls of the desktop apps
@@ -133,6 +148,13 @@ final class ShellBridge: NSObject, WKScriptMessageHandler {
         }
         if name == "track-list", value is NSNull { return [Any]() }
         return value
+    }
+
+    /// Puts the screen's brightness back as it was before the player's slider changed it.
+    func restoreBrightness() {
+        guard let before = brightnessBefore, let screen = web?.window?.windowScene?.screen else { return }
+        screen.brightness = before
+        brightnessBefore = nil
     }
 
     /// Tells the page whether the player is full screen, so its button shows the right icon.

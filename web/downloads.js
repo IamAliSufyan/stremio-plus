@@ -1427,6 +1427,7 @@
   // ---- Toast -------------------------------------------------------------------
 
   window.imdbmodToast = toast;   // shared with features.js
+  window.imdbmodOpenDownloads = function () { openPanel(); };   // the iPhone's Profile page (features.js)
   // action (optional): { label, run }. A message with a button stays until it's used or closed
   // with "Not now", and the button takes the focus so a TV remote can reach it.
   function toast(message, action) {
