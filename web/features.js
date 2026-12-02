@@ -449,7 +449,10 @@
     expectReply('audio-delay');
     renderAudio();
   }
+  // The iPhone app's ffmpeg has no dynaudnorm (or any compressor), so night mode isn't offered there.
+  function nightHere() { return !window.imdbmodSupports || window.imdbmodSupports('nightMode'); }
   function setNight(on) {
+    if (!nightHere()) return;
     audio.night = on;
     localStorage.setItem(NIGHT_KEY, on ? '1' : '0');
     mpv('mpv-command', on ? ['af', 'add', NIGHT_FILTER] : ['af', 'remove', '@plusnight']);
@@ -465,7 +468,7 @@
       lastPlayer = location.hash;
       audio.layout = '';                            // reported again once the new video's sound starts
       if (audio.delay) setDelay(0);
-      if (audio.night) setTimeout(function () { mpv('mpv-command', ['af', 'add', NIGHT_FILTER]); }, 1500);
+      if (audio.night && nightHere()) setTimeout(function () { mpv('mpv-command', ['af', 'add', NIGHT_FILTER]); }, 1500);
     }
     var bar = document.querySelector('[class*="control-bar-buttons-container"]');
     if (!bar || bar.querySelector('.imdbmod-audio-btn')) return;
@@ -530,8 +533,8 @@
       '<div class="imdbmod-audio-steps"><button type="button" class="imdbmod-round" data-audio="minus" aria-label="Sound 50 ms earlier">' + svg('<path d="M5 12h14"/>') + '</button>' +
       '<span>' + (ms > 0 ? '+' : '') + ms + ' ms</span><button type="button" class="imdbmod-round" data-audio="plus" aria-label="Sound 50 ms later">' + svg('<path d="M12 5v14M5 12h14"/>') + '</button></div></div>' +
       (ms ? '<button type="button" class="imdbmod-text-button" data-audio="reset">Reset to 0</button>' : '') +
-      '<div class="imdbmod-audio-row"><div class="imdbmod-audio-text"><div class="imdbmod-audio-title">Night mode</div><div class="imdbmod-muted">Quiet dialogue louder, loud scenes softer</div></div>' +
-      '<button type="button" class="imdbmod-toggle' + (audio.night ? ' imdbmod-checked' : '') + '" role="switch" aria-checked="' + audio.night + '" data-audio="night" aria-label="Night mode"></button></div>' +
+      (nightHere() ? '<div class="imdbmod-audio-row"><div class="imdbmod-audio-text"><div class="imdbmod-audio-title">Night mode</div><div class="imdbmod-muted">Quiet dialogue louder, loud scenes softer</div></div>' +
+      '<button type="button" class="imdbmod-toggle' + (audio.night ? ' imdbmod-checked' : '') + '" role="switch" aria-checked="' + audio.night + '" data-audio="night" aria-label="Night mode"></button></div>' : '') +
       voiceRow() +
       (unconfirmed ? '<p class="imdbmod-audio-warn">Stremio\'s player didn\'t confirm this change, so it may not work in this version of Stremio.</p>' : '');
     var again = was && popover.querySelector('[data-audio="' + was + '"]');
@@ -1887,6 +1890,9 @@
         if (el.hasAttribute('data-imdbmod-padded')) return;
         var cs = getComputedStyle(el);
         if (!/(auto|scroll)/.test(cs.overflowY)) return;
+        // A row that scrolls sideways (the Library's filter row) also reports overflow-y auto,
+        // but it's short: only the page's tall lists get the room.
+        if (el.getBoundingClientRect().height < box.getBoundingClientRect().height / 3) return;
         el.setAttribute('data-imdbmod-padded', '');
         el.style.paddingBottom = 'calc(' + cs.paddingBottom + ' + var(--imdbmod-tabbar-space))';
         el.style.scrollPaddingBottom = 'var(--imdbmod-tabbar-space)';
@@ -1995,7 +2001,7 @@
     var dl = row.querySelector('.imdbmod-dl-player');
     if (dl) toMenu(dl, 'Download');
     var fx = row.querySelector('.imdbmod-audio-btn');
-    if (fx) toMenu(fx, 'Audio delay and night mode');
+    if (fx) toMenu(fx, window.imdbmodSupports('nightMode') ? 'Audio delay and night mode' : 'Audio delay and dialogue boost');
     addMenuEntries(row);
     var button = function (cls, icon, label, onClick) {
       var b = row.querySelector('.' + cls);

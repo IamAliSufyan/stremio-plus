@@ -1,6 +1,26 @@
 import Foundation
 import CryptoKit
+import UIKit
+import UniformTypeIdentifiers
 import os
+
+/// The Files app's folder picker, for the Library's "Add folder". Calls done once, with the
+/// chosen folder or nil if it was cancelled.
+final class FolderPicker: NSObject, UIDocumentPickerDelegate {
+    let controller = UIDocumentPickerViewController(forOpeningContentTypes: [.folder])
+    private var done: ((URL?) -> Void)?
+
+    init(_ done: @escaping (URL?) -> Void) {
+        self.done = done
+        super.init()
+        controller.delegate = self
+        controller.allowsMultipleSelection = false
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) { finish(urls.first) }
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { finish(nil) }
+    private func finish(_ url: URL?) { done?(url); done = nil }
+}
 
 /// Downloads on iPhone and iPad. Answers the same /__imdb/downloads/... and /__imdb/local/...
 /// requests as the Mac helper (helper/server.js) and the Android TV app (Downloads.java), so the
@@ -52,6 +72,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
     private override init() {
         super.init()
         if let data = try? Data(contentsOf: stateURL), let s = try? JSONDecoder().decode(State.self, from: data) { state = s }
+        q.async { self.loadFolders() }
         let config = URLSessionConfiguration.background(withIdentifier: Self.sessionID)
         config.sessionSendsLaunchEvents = true
         config.isDiscretionary = false
@@ -74,6 +95,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
 
     /// Handles one request; replies {"status": http status, "body": json} on the main queue.
     func handle(method: String, path: String, body: String, reply: @escaping ([String: Any]) -> Void) {
+        if path.hasPrefix("/__imdb/local/add-folder") { return q.async { self.addFolder(reply) } }   // waits for the picker
         q.async {
             var status = 200
             var out: Any
@@ -416,16 +438,91 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         }
     }
 
-    // MARK: - The Library's Local files: the videos in the Downloads folder
+    // MARK: - The Library's Local files: the Downloads folder and the folders added with "Add folder"
 
     private static let videoExt: Set<String> = ["mp4", "m4v", "mkv", "webm", "mov", "avi", "wmv", "flv", "ts", "m2ts", "mpg", "mpeg", "ogv", "3gp"]
+
+    /// A folder chosen in the Files picker (anywhere: On My iPhone, iCloud Drive, a USB drive).
+    /// iOS only lets the app read it through the bookmark saved when it was chosen.
+    private struct Folder: Codable { var path, name: String; var bookmark: Data }
+    private var folders: [Folder] = []
+    private var openFolders: [String: URL] = [:]           // path -> the folder, readable while the app runs
+    private var foldersURL: URL { support.appendingPathComponent("folders.json") }
+    private var picking: FolderPicker?
 
     private func local(_ op: String, _ query: [String: String]) throws -> Any {
         switch op {
         case "list": return localList()
         case "delete": return try deleteLocal(query["id"])
-        default: throw Failure(status: 404, message: "Adding other folders isn't available on iPhone yet.")
+        case "remove-folder": return removeFolder(query["path"] ?? "")
+        default: throw Failure(status: 404, message: "Not available on iPhone.")
         }
+    }
+
+    /// Opens the folders added before, so their videos can be listed and played.
+    private func loadFolders() {
+        if let data = try? Data(contentsOf: foldersURL), let f = try? JSONDecoder().decode([Folder].self, from: data) { folders = f }
+        for (i, f) in folders.enumerated() {
+            var stale = false
+            guard let url = try? URL(resolvingBookmarkData: f.bookmark, options: [], relativeTo: nil, bookmarkDataIsStale: &stale) else { continue }
+            _ = url.startAccessingSecurityScopedResource()
+            openFolders[f.path] = url
+            if stale, let fresh = try? url.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil) {
+                folders[i].bookmark = fresh
+            }
+        }
+        saveFolders()
+    }
+
+    private func saveFolders() {
+        if let data = try? JSONEncoder().encode(folders) { try? data.write(to: foldersURL, options: .atomic) }
+    }
+
+    /// "Add folder": shows the Files folder picker, then adds the chosen folder (replies when done).
+    private func addFolder(_ reply: @escaping ([String: Any]) -> Void) {
+        DispatchQueue.main.async {
+            guard self.picking == nil, let top = Self.topController() else {
+                return reply(["status": 409, "body": ["error": "The folder picker is already open."]])
+            }
+            let picker = FolderPicker { url in
+                self.picking = nil                             // on the main queue, like where it's set
+                self.q.async {
+                    guard let url else { return DispatchQueue.main.async { reply(["status": 200, "body": ["cancelled": true]]) } }
+                    var out: [String: Any] = ["success": true], status = 200
+                    _ = url.startAccessingSecurityScopedResource()
+                    if let bookmark = try? url.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil) {
+                        if url.standardizedFileURL.path != self.dir.standardizedFileURL.path {
+                            self.folders.removeAll { $0.path == url.path }
+                            self.folders.append(Folder(path: url.path, name: url.lastPathComponent, bookmark: bookmark))
+                            self.openFolders[url.path] = url
+                            self.saveFolders()
+                        }
+                    } else {
+                        url.stopAccessingSecurityScopedResource()
+                        status = 500
+                        out = ["error": "Couldn't open that folder."]
+                    }
+                    DispatchQueue.main.async { reply(["status": status, "body": out]) }
+                }
+            }
+            self.picking = picker
+            top.present(picker.controller, animated: true)
+        }
+    }
+
+    private func removeFolder(_ path: String) -> [String: Any] {
+        openFolders.removeValue(forKey: path)?.stopAccessingSecurityScopedResource()
+        folders.removeAll { $0.path == path }
+        saveFolders()
+        return ["success": true]
+    }
+
+    private static func topController() -> UIViewController? {
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive }
+            ?? UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        var top = scene?.windows.first { $0.isKeyWindow }?.rootViewController ?? scene?.windows.first?.rootViewController
+        while let shown = top?.presentedViewController { top = shown }
+        return top
     }
 
     private func localList() -> [String: Any] {
@@ -433,20 +530,28 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         var files: [[String: Any]] = []
         localFiles = [:]
         let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey]
-        if let e = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) {
+        var list: [[String: Any]] = [["path": dir.path, "downloads": true, "name": "Downloads", "missing": false]]
+        var roots: [(url: URL, path: String, downloads: Bool)] = [(dir, dir.path, true)]
+        for f in folders {
+            let url = openFolders[f.path]
+            let missing = url.map { !FileManager.default.fileExists(atPath: $0.path) } ?? true
+            list.append(["path": f.path, "downloads": false, "name": f.name, "missing": missing])
+            if let url, !missing { roots.append((url, f.path, false)) }
+        }
+        for root in roots {
+            guard let e = FileManager.default.enumerator(at: root.url, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) else { continue }
             for case let f as URL in e where Self.videoExt.contains(f.pathExtension.lowercased()) {
                 guard files.count < 5000, let v = try? f.resourceValues(forKeys: Set(keys)), v.isRegularFile == true,
-                      let size = v.fileSize, size > 0, !unfinished.contains(f.lastPathComponent) else { continue }
+                      let size = v.fileSize, size > 0, !(root.downloads && unfinished.contains(f.lastPathComponent)) else { continue }
                 let id = SHA256.hash(data: Data(f.path.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
                 localFiles[id] = f
-                let parent = f.deletingLastPathComponent().path
-                let sub = parent.count > dir.path.count ? String(parent.dropFirst(dir.path.count + 1)) : ""
-                files.append(["id": id, "name": f.lastPathComponent, "folder": dir.path, "sub": sub, "size": size,
+                let parent = f.deletingLastPathComponent().path, base = root.url.path
+                let sub = parent.count > base.count && parent.hasPrefix(base) ? String(parent.dropFirst(base.count + 1)) : ""
+                files.append(["id": id, "name": f.lastPathComponent, "folder": root.path, "sub": sub, "size": size,
                               "mtime": Int64((v.contentModificationDate ?? Date()).timeIntervalSince1970 * 1000), "url": f.absoluteString])
             }
         }
-        let folders: [[String: Any]] = [["path": dir.path, "downloads": true, "name": "Downloads", "missing": false]]
-        return ["folders": folders, "files": files]
+        return ["folders": list, "files": files]
     }
 
     /// Deletes a video for good (the page asks first), and its finished download.
