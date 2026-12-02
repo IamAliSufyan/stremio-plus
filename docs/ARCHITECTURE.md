@@ -15,6 +15,8 @@ helper/                  Shared: the local helper the page talks to (Node.js, bu
     index.js             Picks the file for the system the helper runs on
     mac.js               macOS only: file locations, Finder, the Trash, the folder picker,
                          plain Stremio's sign-in in WebKit storage, finding Stremio's processes
+icons/
+  make-icons.swift       Shared: the app icon design; draws every platform's icons and banners
 platforms/
   mac/                   The Mac app: build.sh, install.sh and its native parts (scripts/)
   android-tv/            The Android TV app (in development): WebView + libmpv
@@ -33,7 +35,7 @@ build/                   Build output (not in git)
 
 ## Adding a platform
 
-1. Make `platforms/<name>/` with its build, install and native code (launcher, player bridge, icons).
+1. Make `platforms/<name>/` with its build, install and native code (launcher, player bridge). Add its icon sizes as a new section in `icons/make-icons.swift`, so every platform keeps the same icon.
 2. If it can run the Node helper, add `helper/platform/<name>.js` with the same exports as `mac.js` and list it in `helper/platform/index.js`. If it can't (Android, iPhone), it needs its own small helper with the same `/__imdb/...` endpoints, or the features that need the helper are switched off there.
 3. Load the `web/` scripts into Stremio's page the platform's way (helper proxy, WebView script injection).
 4. Code that only one platform needs in the page scripts is checked at runtime (for example, the audio panel needs the Mac player's mpv bridge), so `web/` stays one shared copy.

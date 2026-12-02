@@ -1,7 +1,6 @@
 #!/bin/bash
 # Builds build/Stremio Plus.app and the installer build/Stremio-Plus.pkg (in the repo's build folder).
-# The app icon is made from the Stremio app installed on this Mac (Stremio's
-# icon + a plus badge), so Stremio must be installed to build with the icon.
+# The app icon is drawn by icons/make-icons.swift, shared by every platform.
 set -euo pipefail
 cd "$(dirname "$0")/../.."   # repo root: web/ and helper/ are shared, platforms/mac/ is this Mac app
 MAC="platforms/mac"
@@ -10,20 +9,6 @@ NAME="Stremio Plus"
 VERSION="1.8.0"
 BUNDLE_ID="io.github.iamalisufyan.stremio-plus"
 
-# Find Stremio's icon file (its name differs between Stremio versions).
-find_stremio_icns() {
-  local app res icon
-  for app in /Applications/Stremio.app "$HOME/Applications/Stremio.app"; do
-    res="$app/Contents/Resources"
-    [[ -d "$res" ]] || continue
-    icon=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIconFile" "$app/Contents/Info.plist" 2>/dev/null || true)
-    [[ -n "$icon" && "$icon" != *.icns ]] && icon="$icon.icns"
-    for f in "$res/$icon" "$res/AppIcon.icns" "$res/stremio-dock.icns" "$res"/*.icns; do
-      [[ -f "$f" ]] && { echo "$f"; return; }
-    done
-  done
-}
-STREMIO_ICNS="$(find_stremio_icns)"
 APP="build/$NAME.app"
 
 rm -rf build && mkdir -p build
@@ -53,21 +38,16 @@ done
 lipo -create build/stremio-watch-arm64 build/stremio-watch-x86_64 -output "$APP/Contents/Resources/stremio-watch"
 rm -f build/stremio-watch-arm64 build/stremio-watch-x86_64
 
-# 3. Icon: Stremio icon + IMDb badge
-if [[ -n "$STREMIO_ICNS" && -f "$STREMIO_ICNS" ]]; then
-  swift "$MAC/scripts/make-icon.swift" "$STREMIO_ICNS" build/AppIcon.iconset
-  iconutil -c icns build/AppIcon.iconset -o "$APP/Contents/Resources/applet.icns"
-  rm -rf build/AppIcon.iconset
-  # Rounded version, shown on Stremio itself while the mod is installed.
-  swift "$MAC/scripts/make-icon.swift" "$STREMIO_ICNS" build/StremioIcon.iconset --rounded
-  iconutil -c icns build/StremioIcon.iconset -o "$APP/Contents/Resources/stremio-icon.icns"
-  rm -rf build/StremioIcon.iconset
-  rm -f "$APP/Contents/Resources/Assets.car"   # otherwise the default script icon wins
-  /usr/libexec/PlistBuddy -c "Delete :CFBundleIconName" "$APP/Contents/Info.plist" 2>/dev/null || true
-else
-  echo "WARNING: Stremio's icon wasn't found (is Stremio 5 installed in Applications?)." >&2
-  echo "         Building with the default AppleScript icon." >&2
-fi
+# 3. Icon (icons/make-icons.swift, the same design on every platform)
+swift icons/make-icons.swift mac build/AppIcon.iconset
+iconutil -c icns build/AppIcon.iconset -o "$APP/Contents/Resources/applet.icns"
+rm -rf build/AppIcon.iconset
+# Rounded version, shown on Stremio itself while the mod is installed.
+swift icons/make-icons.swift mac build/StremioIcon.iconset --rounded
+iconutil -c icns build/StremioIcon.iconset -o "$APP/Contents/Resources/stremio-icon.icns"
+rm -rf build/StremioIcon.iconset
+rm -f "$APP/Contents/Resources/Assets.car"   # otherwise the default script icon wins
+/usr/libexec/PlistBuddy -c "Delete :CFBundleIconName" "$APP/Contents/Info.plist" 2>/dev/null || true
 
 # 4. Bundle info
 PLIST="$APP/Contents/Info.plist"

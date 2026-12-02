@@ -146,7 +146,7 @@ Stremio 5 for macOS is a native shell that shows the official web UI from `web.s
 - The helper shuts itself down about a minute after Stremio is closed, once no download is running and no season is waiting.
 - **Download folder:** the streaming server saves into one folder, which the helper points at the folder you chose. If you change it, only new downloads go to the new folder: downloads in progress finish in the old one (the helper leaves a hidden link to each in the new folder, because the server only knows one folder, and removes it when the download finishes). Finished files stay where they are.
 - `platforms/mac/scripts/stremio-icon.sh` sets the Stremio Plus icon on Stremio as a Finder custom icon (the same as pasting one in **Get Info**). It leaves a custom icon you set yourself alone, and it runs again after Stremio updates, since an update resets the icon.
-- The app icon is generated at build time from your installed Stremio icon (`platforms/mac/scripts/make-icon.swift`). No Stremio artwork is stored in this repo.
+- The app icon is drawn at build time by `icons/make-icons.swift`, the one script that makes the icon for every platform.
 
 ## Privacy and security
 

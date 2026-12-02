@@ -1,12 +1,15 @@
-// Draws the app icons (Android TV launcher icons and banner, and the iPhone app icon): Stremio's diamond
-// with a play mark (as on Stremio's own TV icon) and the Mac app's warm "+" badge with its
-// sparkle. The launcher icon is an adaptive icon (a full-bleed background and a foreground
-// kept inside the safe zone), so it fills round and square shapes alike with no white edges.
-// Run from the repo root:
-//   swift platforms/android-tv/scripts/make-icons.swift
+// The one place the app icon is designed: draws every platform's icons and banners, so a
+// change here updates them all. The design: Stremio's diamond with a play mark (as on
+// Stremio's own icon) and a warm round "+" badge with a sparkle.
+//
+//   swift icons/make-icons.swift                          Android TV launcher icons and banner,
+//                                                          and the iPhone app icon (files in git)
+//   swift icons/make-icons.swift mac <out.iconset> [--rounded]
+//                                                          Mac iconset, made by platforms/mac/build.sh
+//
+// Run from the repo root. A new platform gets its own section at the end.
 import AppKit
 
-let res = "platforms/android-tv/app/src/main/res"
 
 func rgb(_ hex: Int) -> NSColor {
     NSColor(srgbRed: CGFloat((hex >> 16) & 255) / 255, green: CGFloat((hex >> 8) & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: 1)
@@ -124,55 +127,99 @@ func mark(x: CGFloat, y: CGFloat, s: CGFloat) {
     badge(NSPoint(x: c.x + off, y: c.y - off), d)
 }
 
-// Adaptive icon: 108 dp layers, of which the launcher shows the middle 72 dp (round, square
-// or squircle). The background fills everything; the foreground draws the mark in the 72 dp.
-let densities = [("mdpi", 1.0), ("hdpi", 1.5), ("xhdpi", 2.0), ("xxhdpi", 3.0), ("xxxhdpi", 4.0)]
-for (dir, scale) in densities {
-    let layer = Int(108 * scale)
-    png(layer, layer, "\(res)/mipmap-\(dir)/ic_launcher_background.png") { w, h in background(NSRect(x: 0, y: 0, width: w, height: h)) }
-    png(layer, layer, "\(res)/mipmap-\(dir)/ic_launcher_foreground.png") { w, _ in
-        let visible = w * 72 / 108
-        mark(x: (w - visible) / 2, y: (w - visible) / 2, s: visible)
+// MARK: - Android TV
+
+func androidTVIcons() {
+    let res = "platforms/android-tv/app/src/main/res"
+    // Adaptive icon: 108 dp layers, of which the launcher shows the middle 72 dp (round, square
+    // or squircle). The background fills everything; the foreground draws the mark in the 72 dp.
+    let densities = [("mdpi", 1.0), ("hdpi", 1.5), ("xhdpi", 2.0), ("xxhdpi", 3.0), ("xxxhdpi", 4.0)]
+    for (dir, scale) in densities {
+        let layer = Int(108 * scale)
+        png(layer, layer, "\(res)/mipmap-\(dir)/ic_launcher_background.png") { w, h in background(NSRect(x: 0, y: 0, width: w, height: h)) }
+        png(layer, layer, "\(res)/mipmap-\(dir)/ic_launcher_foreground.png") { w, _ in
+            let visible = w * 72 / 108
+            mark(x: (w - visible) / 2, y: (w - visible) / 2, s: visible)
+        }
+        // Plain icons for anything that doesn't use the adaptive one: full-bleed square and a circle.
+        let size = Int(48 * scale)
+        png(size, size, "\(res)/mipmap-\(dir)/ic_launcher.png") { w, h in
+            background(NSRect(x: 0, y: 0, width: w, height: h))
+            mark(x: 0, y: 0, s: w)
+        }
+        png(size, size, "\(res)/mipmap-\(dir)/ic_launcher_round.png") { w, h in
+            NSBezierPath(ovalIn: NSRect(x: 0, y: 0, width: w, height: h)).addClip()
+            background(NSRect(x: 0, y: 0, width: w, height: h))
+            mark(x: 0, y: 0, s: w)
+        }
     }
-    // Plain icons for anything that doesn't use the adaptive one: full-bleed square and a circle.
-    let size = Int(48 * scale)
-    png(size, size, "\(res)/mipmap-\(dir)/ic_launcher.png") { w, h in
+    let adaptive = """
+    <?xml version="1.0" encoding="utf-8"?>
+    <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+        <background android:drawable="@mipmap/ic_launcher_background" />
+        <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+    </adaptive-icon>
+
+    """
+    try? FileManager.default.createDirectory(atPath: "\(res)/mipmap-anydpi-v26", withIntermediateDirectories: true)
+    for name in ["ic_launcher", "ic_launcher_round"] {
+        try! adaptive.write(toFile: "\(res)/mipmap-anydpi-v26/\(name).xml", atomically: true, encoding: .utf8)
+    }
+
+    // Home-screen banner: 320x180, the mark on the left and the name on the right.
+    png(320, 180, "\(res)/drawable-xhdpi/banner.png") { w, h in
+        background(NSRect(x: 0, y: 0, width: w, height: h))
+        mark(x: 10, y: (h - 130) / 2, s: 130)
+        let style = NSMutableParagraphStyle(); style.alignment = .left
+        let name = NSAttributedString(string: "Stremio\nPlus", attributes: [
+            .font: NSFont.systemFont(ofSize: 38, weight: .bold), .foregroundColor: NSColor.white,
+            .paragraphStyle: style, .kern: 0.2])
+        let size = name.boundingRect(with: NSSize(width: 180, height: 160), options: [.usesLineFragmentOrigin])
+        name.draw(with: NSRect(x: 146, y: (h - size.height) / 2, width: 180, height: size.height), options: [.usesLineFragmentOrigin])
+    }
+}
+
+// MARK: - iPhone
+
+func iPhoneIcon() {
+    // iPhone app icon: one full-bleed 1024 px square (iOS rounds the corners itself).
+    png(1024, 1024, "platforms/ios/StremioPlus/Assets.xcassets/AppIcon.appiconset/icon-1024.png") { w, h in
         background(NSRect(x: 0, y: 0, width: w, height: h))
         mark(x: 0, y: 0, s: w)
     }
-    png(size, size, "\(res)/mipmap-\(dir)/ic_launcher_round.png") { w, h in
-        NSBezierPath(ovalIn: NSRect(x: 0, y: 0, width: w, height: h)).addClip()
-        background(NSRect(x: 0, y: 0, width: w, height: h))
-        mark(x: 0, y: 0, s: w)
+}
+
+// MARK: - Mac
+
+/// Mac iconset. Full bleed, since macOS 26 applies its own rounded mask; with --rounded, on
+/// the standard macOS icon shape with transparent margins (for the Finder icon set on Stremio
+/// itself, which macOS doesn't mask).
+func macIcons(_ outDir: String, rounded: Bool) {
+    for (name, px) in [("16x16", 16), ("16x16@2x", 32), ("32x32", 32), ("32x32@2x", 64),
+                       ("128x128", 128), ("128x128@2x", 256), ("256x256", 256),
+                       ("256x256@2x", 512), ("512x512", 512), ("512x512@2x", 1024)] {
+        png(px, px, "\(outDir)/icon_\(name).png") { w, h in
+            var area = NSRect(x: 0, y: 0, width: w, height: h)
+            if rounded {   // macOS icon grid: an 824/1024 rounded square, centred
+                area = area.insetBy(dx: w * 0.0977, dy: h * 0.0977)
+                NSBezierPath(roundedRect: area, xRadius: area.width * 0.225, yRadius: area.width * 0.225).addClip()
+            }
+            background(area)
+            mark(x: area.minX, y: area.minY, s: area.width)
+        }
     }
 }
-let adaptive = """
-<?xml version="1.0" encoding="utf-8"?>
-<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@mipmap/ic_launcher_background" />
-    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
-</adaptive-icon>
 
-"""
-try? FileManager.default.createDirectory(atPath: "\(res)/mipmap-anydpi-v26", withIntermediateDirectories: true)
-for name in ["ic_launcher", "ic_launcher_round"] {
-    try! adaptive.write(toFile: "\(res)/mipmap-anydpi-v26/\(name).xml", atomically: true, encoding: .utf8)
-}
+// MARK: - Run
 
-// Home-screen banner: 320x180, the mark on the left and the name on the right.
-png(320, 180, "\(res)/drawable-xhdpi/banner.png") { w, h in
-    background(NSRect(x: 0, y: 0, width: w, height: h))
-    mark(x: 10, y: (h - 130) / 2, s: 130)
-    let style = NSMutableParagraphStyle(); style.alignment = .left
-    let name = NSAttributedString(string: "Stremio\nPlus", attributes: [
-        .font: NSFont.systemFont(ofSize: 38, weight: .bold), .foregroundColor: NSColor.white,
-        .paragraphStyle: style, .kern: 0.2])
-    let size = name.boundingRect(with: NSSize(width: 180, height: 160), options: [.usesLineFragmentOrigin])
-    name.draw(with: NSRect(x: 146, y: (h - size.height) / 2, width: 180, height: size.height), options: [.usesLineFragmentOrigin])
+let args = CommandLine.arguments
+if args.count >= 3 && args[1] == "mac" {
+    macIcons(args[2], rounded: args.dropFirst(3).contains("--rounded"))
+} else if args.count == 1 {
+    androidTVIcons()
+    iPhoneIcon()
+    print("icons written for Android TV and iPhone")
+} else {
+    FileHandle.standardError.write("usage: swift icons/make-icons.swift [mac <out.iconset> [--rounded]]\n".data(using: .utf8)!)
+    exit(1)
 }
-// iPhone app icon: one full-bleed 1024 px square (iOS rounds the corners itself).
-png(1024, 1024, "platforms/ios/StremioPlus/Assets.xcassets/AppIcon.appiconset/icon-1024.png") { w, h in
-    background(NSRect(x: 0, y: 0, width: w, height: h))
-    mark(x: 0, y: 0, s: w)
-}
-print("icons written to \(res) and the iOS AppIcon set")

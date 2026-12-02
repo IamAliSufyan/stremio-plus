@@ -39,7 +39,7 @@ if [[ "${1:-}" == "--uninstall" ]]; then
 fi
 
 # No Stremio 5 on this Mac: install it first (from Stremio's own server, checked before
-# installing), so the build can also use its icon.
+# installing).
 if [[ ! -d /Applications/Stremio.app && ! -d "$HOME/Applications/Stremio.app" ]] \
    && ! mdfind "kMDItemCFBundleIdentifier == 'com.westbridge.stremio5-mac'" 2>/dev/null | grep -v '^/Volumes/' | grep -q .; then
   echo "Stremio isn't installed: downloading it from stremio.com..."
