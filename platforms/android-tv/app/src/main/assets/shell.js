@@ -94,6 +94,7 @@
   // MainActivity calls this and goes back when it returns false.
   var CLOSES_ON_ESCAPE = '.imdbmod-modal, .imdbmod-dl-panel, .imdbmod-srcfilter.imdbmod-open, .imdbmod-srcsort.imdbmod-open, .imdbmod-menu.imdbmod-open';
   window.__plusBack = function () {
+    if (window.__imdbmodTvBack && window.__imdbmodTvBack()) return true;   // a player menu (web/tv.js)
     if (!document.querySelector(CLOSES_ON_ESCAPE)) return false;
     (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true, cancelable: true }));
     return true;
@@ -104,6 +105,6 @@
     platform: 'android-tv',
     remote: true,   // used with a TV remote: no mouse, and typing means the on-screen keyboard
     folderPicker: 'page',   // no system folder picker on Android TV: the page shows its own
-    unsupported: ['menuBarIcon', 'carryLogin', 'showInFolder', 'trash'],
+    unsupported: ['menuBarIcon', 'carryLogin', 'showInFolder', 'trash', 'nightMode', 'dialogueBoost'],
   };
 })();

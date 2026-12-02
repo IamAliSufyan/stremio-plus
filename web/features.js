@@ -390,6 +390,7 @@
       names.map(function (n, i) { return 'c' + i + '=' + (i === centre ? '2' : '0.7') + '*c' + i; }).join('|') + ']';
   }
   function applyVoice() {
+    if (!voiceHere()) return;
     mpv('mpv-command', ['af', 'remove', '@plusvoice']);
     var filter = audio.voice && voiceFilter(audio.layout);
     if (filter) { mpv('mpv-command', ['af', 'add', filter]); expectReply('af'); }
@@ -449,8 +450,14 @@
     expectReply('audio-delay');
     renderAudio();
   }
-  // The iPhone app's ffmpeg has no dynaudnorm (or any compressor), so night mode isn't offered there.
+  // The iPhone and Android TV apps' ffmpeg has no dynaudnorm (or any compressor), so night mode isn't
+  // offered there; the TV's has no pan filter either, so no dialogue boost. (Asking mpv for a filter it
+  // doesn't have before a video's sound starts makes it play the video with no sound at all.)
   function nightHere() { return !window.imdbmodSupports || window.imdbmodSupports('nightMode'); }
+  function voiceHere() { return !window.imdbmodSupports || window.imdbmodSupports('dialogueBoost'); }
+  function audioLabel() {
+    return 'Audio delay' + (nightHere() ? (voiceHere() ? ', night mode and dialogue boost' : ' and night mode') : voiceHere() ? ' and dialogue boost' : '');
+  }
   function setNight(on) {
     if (!nightHere()) return;
     audio.night = on;
@@ -477,7 +484,7 @@
     button.className = (sample ? sample.className.split(' ')[0] + ' ' : '') + 'imdbmod-audio-btn';
     button.setAttribute('role', 'button');
     button.tabIndex = 0;
-    button.title = 'Audio delay, night mode and dialogue boost';
+    button.title = audioLabel();
     button.innerHTML = ICON.audio;
     var size = sample && sample.querySelector('svg') ? sample.querySelector('svg').getBoundingClientRect().width : 0;
     if (size > 0) button.style.setProperty('--imdbmod-icon', size.toFixed(2) + 'px');
@@ -535,7 +542,7 @@
       (ms ? '<button type="button" class="imdbmod-text-button" data-audio="reset">Reset to 0</button>' : '') +
       (nightHere() ? '<div class="imdbmod-audio-row"><div class="imdbmod-audio-text"><div class="imdbmod-audio-title">Night mode</div><div class="imdbmod-muted">Quiet dialogue louder, loud scenes softer</div></div>' +
       '<button type="button" class="imdbmod-toggle' + (audio.night ? ' imdbmod-checked' : '') + '" role="switch" aria-checked="' + audio.night + '" data-audio="night" aria-label="Night mode"></button></div>' : '') +
-      voiceRow() +
+      (voiceHere() ? voiceRow() : '') +
       (unconfirmed ? '<p class="imdbmod-audio-warn">Stremio\'s player didn\'t confirm this change, so it may not work in this version of Stremio.</p>' : '');
     var again = was && popover.querySelector('[data-audio="' + was + '"]');
     if (again && !again.disabled) again.focus({ preventScroll: true });
@@ -965,7 +972,8 @@
       var groups = FEATURE_GROUPS.map(function (g) {
         var rows = g.rows.filter(function (r) { return supports(r[0]); });
         return rows.length ? settingsSection(C, g.title, rows.map(function (r) {
-          return settingsRow(C, r[0], r[1], r[2], settingsToggle(C, r[0], r[1], r[0] === 'spotlight' ? spotlightOn : on(r[0])));
+          var name = r[0] === 'audio' ? audioLabel() : r[1];
+          return settingsRow(C, r[0], name, r[2], settingsToggle(C, r[0], name, r[0] === 'spotlight' ? spotlightOn : on(r[0])));
         }).join('')) : '';
       }).join('');
       if (!supports('downloads')) return head + groups;
@@ -2001,7 +2009,7 @@
     var dl = row.querySelector('.imdbmod-dl-player');
     if (dl) toMenu(dl, 'Download');
     var fx = row.querySelector('.imdbmod-audio-btn');
-    if (fx) toMenu(fx, window.imdbmodSupports('nightMode') ? 'Audio delay and night mode' : 'Audio delay and dialogue boost');
+    if (fx) toMenu(fx, audioLabel());
     addMenuEntries(row);
     var button = function (cls, icon, label, onClick) {
       var b = row.querySelector('.' + cls);

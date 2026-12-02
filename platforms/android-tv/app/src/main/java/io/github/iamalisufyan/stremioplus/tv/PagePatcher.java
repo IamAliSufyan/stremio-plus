@@ -47,7 +47,7 @@ final class PagePatcher {
         String path = url.getPath() == null ? "/" : url.getPath();
         try {
             if (path.equals("/__imdb/mod.js")) {
-                return text("application/javascript", asset("mod.js") + "\n" + asset("downloads.js") + "\n" + asset("features.js"));
+                return text("application/javascript", asset("mod.js") + "\n" + asset("downloads.js") + "\n" + asset("features.js") + "\n" + asset("tv.js"));
             }
             if (path.equals("/__imdb/shell.js")) return text("application/javascript", asset("shell.js"));
             if (path.equals("/__imdb/settings")) {

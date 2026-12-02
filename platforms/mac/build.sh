@@ -6,7 +6,7 @@ cd "$(dirname "$0")/../.."   # repo root: web/ and helper/ are shared, platforms
 MAC="platforms/mac"
 
 NAME="Stremio Plus"
-VERSION="1.8.0"
+VERSION="1.9.0"
 BUNDLE_ID="io.github.iamalisufyan.stremio-plus"
 
 APP="build/$NAME.app"
@@ -20,7 +20,7 @@ osacompile -o "$APP" "$MAC/scripts/launcher.applescript"
 mkdir -p "$APP/Contents/Resources/helper/platform" "$APP/Contents/Resources/web"
 cp helper/server.js "$APP/Contents/Resources/helper/"
 cp helper/platform/index.js helper/platform/mac.js "$APP/Contents/Resources/helper/platform/"
-cp web/mod.js web/downloads.js web/features.js web/worker-hook.js "$APP/Contents/Resources/web/"
+cp web/mod.js web/downloads.js web/features.js web/tv.js web/worker-hook.js "$APP/Contents/Resources/web/"
 cp "$MAC/scripts/watcher.sh" "$MAC/scripts/install-watcher.sh" "$MAC/scripts/stremio-icon.sh" "$APP/Contents/Resources/"
 chmod +x "$APP/Contents/Resources/"*.sh
 

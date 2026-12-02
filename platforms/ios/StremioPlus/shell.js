@@ -48,7 +48,7 @@
     // Downloads always go to the app's own folder (Files › On My iPhone › Stremio Plus), and a
     // torrent download pauses while the app is closed, so no folder picker and no "keeps going" note.
     // The app's ffmpeg (MPVKit, LGPL build) has no dynaudnorm or other compressor, so no night mode.
-    unsupported: ['menuBarIcon', 'carryLogin', 'showInFolder', 'trash', 'chooseFolder', 'backgroundDownloads', 'nightMode'],
+    unsupported: ['menuBarIcon', 'carryLogin', 'showInFolder', 'trash', 'chooseFolder', 'backgroundDownloads', 'nightMode', 'dialogueBoost'],
     // The player's back and forward 10 s buttons (features.js): straight to mpv, the way Stremio's
     // page sends its own player commands.
     seek: function (seconds) {

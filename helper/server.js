@@ -20,6 +20,7 @@ const WEB_DIR = path.join(__dirname, '..', 'web');
 const MOD_JS = path.join(WEB_DIR, 'mod.js');
 const DOWNLOADS_JS = path.join(WEB_DIR, 'downloads.js');
 const FEATURES_JS = path.join(WEB_DIR, 'features.js');
+const TV_JS = path.join(WEB_DIR, 'tv.js');
 const WORKER_HOOK = fs.readFileSync(path.join(WEB_DIR, 'worker-hook.js'), 'utf8');
 const WATCH_STREMIO = process.argv.includes('--exit-with-stremio');
 
@@ -68,7 +69,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/__imdb/mod.js') {
       console.log(new Date().toISOString(), 'mod.js loaded');
       res.writeHead(200, { 'content-type': 'application/javascript', 'cache-control': 'no-store' });
-      return res.end(fs.readFileSync(MOD_JS) + '\n' + fs.readFileSync(DOWNLOADS_JS) + '\n' + fs.readFileSync(FEATURES_JS));
+      return res.end(fs.readFileSync(MOD_JS) + '\n' + fs.readFileSync(DOWNLOADS_JS) + '\n' + fs.readFileSync(FEATURES_JS) + '\n' + fs.readFileSync(TV_JS));
     }
     if (url.pathname === '/__imdb/carry-login') return handleCarryLogin(req, res);
     if (url.pathname.startsWith('/__imdb/downloads/')) return handleDownloads(req, res, url);

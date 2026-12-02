@@ -1,0 +1,86 @@
+<template>
+  <style>
+    #root { position: absolute; inset: 0; overflow: hidden; font-family: Inter, sans-serif; color: #fff; }
+    #feat-wall { position: absolute; inset: 0;
+      background: radial-gradient(circle at 18% 12%, #3a2a8c 0%, transparent 48%),
+                  radial-gradient(circle at 86% 92%, #1c3787 0%, transparent 52%), #0b0a1a; }
+    .scene { position: absolute; inset: 0; opacity: 0; }
+    .win { position: absolute; border-radius: 14px; overflow: hidden; background: #15142d;
+      box-shadow: 0 40px 90px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.09); }
+    .win .bar { height: 30px; background: #1f1d38; position: relative; display: flex; align-items: center;
+      justify-content: center; font-size: 14px; color: rgba(255,255,255,.6); }
+    .win .bar i { position: absolute; top: 9px; width: 12px; height: 12px; border-radius: 50%; }
+    .win img { display: block; width: 100%; }
+    .phone { position: absolute; border-radius: 52px; overflow: hidden; background: #000;
+      box-shadow: 0 40px 90px rgba(0,0,0,.6), 0 0 0 10px #1b1a2e, 0 0 0 11px rgba(255,255,255,.14); }
+    .phone img { display: block; width: 100%; height: 100%; }
+    .cap { position: absolute; left: 0; right: 0; top: 916px; display: flex; align-items: center;
+      justify-content: center; gap: 18px; font-size: 40px; font-weight: 400; letter-spacing: -0.01em; }
+    .cap .line { display: flex; gap: 11px; }
+    .cap .w, .cap .tag { opacity: 0; }
+    .tag { font-size: 28px; font-weight: 700; letter-spacing: .12em; padding: 7px 14px; border-radius: 8px;
+      background: #f5c518; color: #000; }
+    #feat-list { position: absolute; left: 1010px; top: 250px; display: flex; flex-direction: column; gap: 34px; }
+    #feat-list .p { display: flex; align-items: center; gap: 24px; font-size: 64px; font-weight: 700;
+      letter-spacing: -0.03em; opacity: 0; }
+    #feat-list .p b { width: 56px; height: 56px; border-radius: 14px; background: #f5c518; color: #000;
+      display: flex; align-items: center; justify-content: center; font-size: 34px; }
+  </style>
+  <div id="root" data-composition-id="features" data-width="1920" data-height="1080">
+    <div id="feat-wall"></div>
+
+    <div class="scene" id="feat-s1">
+      <div class="win" id="feat-win1" style="left:335px;top:96px;width:1250px;">
+        <div class="bar" data-layout-ignore><i style="left:14px;background:#ff5f57"></i><i style="left:34px;background:#febc2e"></i><i style="left:54px;background:#28c840"></i>Stremio</div>
+        <img src="assets/mac-sources-filters.png" alt="" />
+      </div>
+      <div class="cap" id="feat-c1"><span class="tag">NEW</span><span class="line"><span class="w">Sort</span> <span class="w">and</span> <span class="w">filter</span> <span class="w">every</span> <span class="w">sources</span> <span class="w">list</span></span></div>
+    </div>
+
+    <div class="scene" id="feat-s2">
+      <div class="win" id="feat-ph1" style="left:510px;top:190px;width:900px;border-radius:36px;"><img src="assets/iphone-downloads-sheet.png" alt="" /></div>
+      <div class="cap" id="feat-c2"><span class="tag">NEW</span><span class="line"><span class="w">Download</span> <span class="w">videos,</span> <span class="w">even</span> <span class="w">in</span> <span class="w">the</span> <span class="w">background</span></span></div>
+    </div>
+
+    <div class="scene" id="feat-s3">
+      <div class="win" id="feat-win2" style="left:629px;top:40px;width:661px;">
+        <div class="bar" data-layout-ignore><i style="left:14px;background:#ff5f57"></i><i style="left:34px;background:#febc2e"></i><i style="left:54px;background:#28c840"></i>Settings</div>
+        <img src="assets/mac-settings.png" alt="" />
+      </div>
+      <div class="cap" id="feat-c3"><span class="tag">NEW</span><span class="line"><span class="w">A</span> <span class="w">switch</span> <span class="w">for</span> <span class="w">every</span> <span class="w">feature,</span> <span class="w">synced</span> <span class="w">with</span> <span class="w">your</span> <span class="w">account</span></span></div>
+    </div>
+
+    <div class="scene" id="feat-s4">
+      <div class="phone" id="feat-ph2" style="left:520px;top:60px;width:368px;height:800px;"><img src="assets/iphone-discover.png" alt="" /></div>
+      <div id="feat-list">
+        <div class="p"><b>✓</b>Mac</div>
+        <div class="p"><b>✓</b>Android TV</div>
+        <div class="p"><b>✓</b>iPhone</div>
+      </div>
+      <div class="cap" id="feat-c4"><span class="tag">NEW</span><span class="line"><span class="w">Now</span> <span class="w">on</span> <span class="w">three</span> <span class="w">platforms</span></span></div>
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    const say = (cap, at) => {
+      tl.fromTo(cap + ' .tag', { opacity: 0, filter: 'blur(6px)' }, { opacity: 1, filter: 'blur(0px)', duration: 0.16, ease: 'power4.out' }, at);
+      gsap.utils.toArray(cap + ' .w').forEach((w, i) =>
+        tl.fromTo(w, { opacity: 0, filter: 'blur(6px)' }, { opacity: 1, filter: 'blur(0px)', duration: 0.13, ease: 'power4.out' }, at + 0.08 + i * 0.067));
+    };
+    // Each scene: in, caption, a slow push in, out. 2.8 s apart.
+    const scenes = [['#feat-s1', '#feat-win1', '#feat-c1'], ['#feat-s2', '#feat-ph1', '#feat-c2'],
+                    ['#feat-s3', '#feat-win2', '#feat-c3'], ['#feat-s4', '#feat-ph2', '#feat-c4']];
+    scenes.forEach(([scene, card, cap], k) => {
+      const at = 0.2 + k * 2.8;
+      tl.fromTo(scene, { opacity: 0 }, { opacity: 1, duration: 0.3, ease: 'power1.out' }, at);
+      tl.fromTo(card, { scale: 0.9, filter: 'blur(10px)' }, { scale: 1, filter: 'blur(0px)', duration: 0.8, ease: 'expo.out' }, at);
+      tl.to(card, { scale: 1.03, duration: 1.6, ease: 'none' }, at + 0.8);
+      say(cap, at + 0.35);
+      if (k < scenes.length - 1) tl.to(scene, { opacity: 0, filter: 'blur(10px)', duration: 0.35, ease: 'power3.in' }, at + 2.45);
+    });
+    gsap.utils.toArray('#feat-list .p').forEach((p, i) =>
+      tl.fromTo(p, { opacity: 0, x: 40 }, { opacity: 1, x: 0, duration: 0.5, ease: 'expo.out' }, 8.9 + i * 0.25));
+    tl.to('#feat-s4', { opacity: 0, filter: 'blur(10px)', duration: 0.35, ease: 'power3.in' }, 11.0);
+    window.__timelines['features'] = tl;
+  </script>
+</template>
