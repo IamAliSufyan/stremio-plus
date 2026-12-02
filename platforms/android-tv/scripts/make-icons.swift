@@ -1,4 +1,4 @@
-// Draws the Android TV app's launcher icons and its home-screen banner: Stremio's diamond
+// Draws the app icons (Android TV launcher icons and banner, and the iPhone app icon): Stremio's diamond
 // with a play mark (as on Stremio's own TV icon) and the Mac app's warm "+" badge with its
 // sparkle. The launcher icon is an adaptive icon (a full-bleed background and a foreground
 // kept inside the safe zone), so it fills round and square shapes alike with no white edges.
@@ -170,4 +170,9 @@ png(320, 180, "\(res)/drawable-xhdpi/banner.png") { w, h in
     let size = name.boundingRect(with: NSSize(width: 180, height: 160), options: [.usesLineFragmentOrigin])
     name.draw(with: NSRect(x: 146, y: (h - size.height) / 2, width: 180, height: size.height), options: [.usesLineFragmentOrigin])
 }
-print("icons written to \(res)")
+// iPhone app icon: one full-bleed 1024 px square (iOS rounds the corners itself).
+png(1024, 1024, "platforms/ios/StremioPlus/Assets.xcassets/AppIcon.appiconset/icon-1024.png") { w, h in
+    background(NSRect(x: 0, y: 0, width: w, height: h))
+    mark(x: 0, y: 0, s: w)
+}
+print("icons written to \(res) and the iOS AppIcon set")
