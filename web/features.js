@@ -1987,6 +1987,11 @@
         }
       });
     });
+    // Stremio's own icon-only "next video" button (series): our Next episode, with its name, replaces it.
+    [].forEach.call(row.children, function (b, i) {
+      if (i === 0 || !/control-bar-button/.test(b.className) || /imdbmod|menu-button|menu-container/.test(b.className) || /^(Mute|Unmute)$/.test(b.title)) return;
+      b.classList.add('imdbmod-hidden-button');
+    });
     var dl = row.querySelector('.imdbmod-dl-player');
     if (dl) toMenu(dl, 'Download');
     var fx = row.querySelector('.imdbmod-audio-btn');
@@ -2247,8 +2252,8 @@
       '  background-color: color-mix(in srgb, var(--foreground-color-primary) 30%, transparent); }',
       '.imdbmod-brightness-fill { position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--imdbmod-level, .5) * 100%); background-color: var(--foreground-color-primary); }',
       // The bar: Stremio's buttons and ours in one row, the "..." menu button last.
-      '.imdbmod-phone-app [class*="control-bar-buttons-menu-container"] { display: contents; }',
-      '.imdbmod-phone-app [data-imdbmod-more] { order: 99; }',
+      '.imdbmod-phone-app [class*="control-bar-buttons-menu-container"] { display: contents !important; }',
+      '.imdbmod-phone-app [data-imdbmod-more] { order: 99 !important; }',
       '.imdbmod-menu-extra-off { opacity: .4; }',
       // The player's menus grow upwards (the "..." menu has more in it now), scrolling past that.
       '.imdbmod-phone-app [class*="player-container"] [class*="menu-layer"] { top: auto !important; max-height: calc(100% - 9rem - var(--safe-area-inset-top)) !important; }',
