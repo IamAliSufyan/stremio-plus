@@ -1593,7 +1593,9 @@
     '.imdbmod-dl-sheet .imdbmod-dl-head { padding-top: 1.75rem; touch-action: none; }',
     '.imdbmod-dl-sheet .imdbmod-dl-heading { font-size: 1.25rem; font-weight: 600; }',
     // iPhone: Downloads is at the top in place of the profile button (features.js moves that to the tab bar).
-    '@media (max-width: 640px) { .imdbmod-phone-app [class*="horizontal-nav-bar"] .imdbmod-dl-nav { display: flex !important; margin-right: 1rem; } }',
+    // iPhone: Downloads takes the profile button's place at the top, its icon as big as the others there.
+    '@media (max-width: 640px) { .imdbmod-phone-app [class*="horizontal-nav-bar"] .imdbmod-dl-nav { display: flex !important; margin-right: 1rem; }',
+    '  .imdbmod-phone-app [class*="horizontal-nav-bar"] .imdbmod-dl-nav > svg { width: 2.2rem; height: 2.2rem; } }',
     '.imdbmod-dl-panel.imdbmod-dl-onplayer { top: 5rem; bottom: auto; max-height: calc(100vh - 13rem); }',
     '@keyframes imdbmod-in { from { opacity: 0; transform: translateY(-.4rem); } to { opacity: 1; transform: none; } }',
     '.imdbmod-dl-head { display: flex; align-items: center; gap: .25rem; min-height: 4rem; padding: .5rem .75rem 0 1.5rem; }',
