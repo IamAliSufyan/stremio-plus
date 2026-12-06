@@ -1,5 +1,5 @@
 // Smoke tests: every script parses, and the helper starts and serves the mod.
-// No dependencies; run with `node --test tests/`. Uses a throwaway HOME so the
+// No dependencies; run with `node --test tests/*.test.js`. Uses a throwaway HOME so the
 // real config, logs and downloads folder are never touched.
 const { test, before, after } = require('node:test');
 const assert = require('node:assert');
