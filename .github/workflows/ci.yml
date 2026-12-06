@@ -1,0 +1,18 @@
+# Runs the smoke tests on every push and pull request.
+# macOS because the helper only supports macOS so far (helper/platform/index.js).
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  smoke:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test tests/
