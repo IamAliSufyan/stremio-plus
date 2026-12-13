@@ -3,110 +3,117 @@ package io.github.iamalisufyan.stremioplus.tvnative.ui;
 import android.content.Context;
 import android.view.ViewGroup;
 
-import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import io.github.iamalisufyan.stremioplus.tvnative.data.HomeRows;
 import io.github.iamalisufyan.stremioplus.tvnative.data.MetaItem;
 import io.github.iamalisufyan.stremioplus.tvnative.data.Ratings;
 
+import java.util.Set;
+
 /**
- * Title cards, as on Netflix's 2025 TV app.
- * A row (Home, Search, Library): tall poster cards; the focused one widens to 16:9 at the same height,
- * shows the title's wide picture with its logo at the bottom left, and moves to the row's left edge.
- * A grid (Discover, More like this): 2:3 posters of a given width.
- * Both: IMDb badge top right, a progress bar for Continue watching, a thin white outline on focus.
+ * Title cards of fixed size (no width re-layout on focus):
+ * - Portrait rows (~6 across) and grids (Discover, Library, Search, More like this).
+ * - 16:9 landscape row (~4 across) for Continue watching, with optional subtitle below the picture.
+ * Focused cards show dual-ring focus plus lightweight GPU scale (Ui.scaleOnFocus).
  */
 public final class PosterAdapter extends RecyclerView.Adapter<PosterAdapter.Holder> {
     public interface Listener {
         void onFocus(int row, int position, MetaItem item);
         void onOpen(int row, int position, MetaItem item);
+        default boolean onLongPress(int row, int position, MetaItem item) { return false; }
     }
 
-    /** Row cards in dp (Netflix: 311x505 px tall, 906x509 px focused, at 2 px per dp). */
-    public static final int CARD_W = 155, CARD_H = 252, CARD_WIDE = 448, GAP = 9;
+    /** Fixed portrait row card (~6 across on 960 dp TV) and 16:9 Continue watching card (~4 across, +22 dp subtitle). */
+    public static final int CARD_W = 138, CARD_H = 207, GAP = 12;
+    public static final int CW_W = 214, CW_PIC_H = 120, CW_H = 142;
 
-    private final int row;
+    private int row;
     private HomeRows.Row data;
     private final Listener listener;
-    private final boolean grid;
-    private final int width, height, wide;
+    private final boolean landscape;
+    private final int width, height, rightGap;
+    private Set<String> watchedIds;
 
-    /** A row of cards that widen on focus. */
+    /** A Home row: fixed portrait posters, or 16:9 landscape cards when data.landscape is true. */
     public PosterAdapter(Context c, int row, HomeRows.Row data, Listener listener) {
         this.row = row; this.data = data; this.listener = listener;
-        grid = false;
-        width = Ui.dp(c, CARD_W);
-        height = Ui.dp(c, CARD_H);
-        wide = Ui.dp(c, CARD_WIDE);
+        this.landscape = data.landscape;
+        width = Ui.dp(c, landscape ? CW_W : CARD_W);
+        height = Ui.dp(c, landscape ? CW_H : CARD_H);
+        rightGap = Ui.dp(c, GAP);
+        setHasStableIds(true);
     }
 
-    /** 2:3 posters widthDp wide (grids). */
+    /** 2:3 posters widthDp wide (grids and More like this). */
     public PosterAdapter(Context c, int row, HomeRows.Row data, Listener listener, int widthDp) {
         this.row = row; this.data = data; this.listener = listener;
-        grid = true;
-        width = wide = Ui.dp(c, widthDp);
+        this.landscape = false;
+        width = Ui.dp(c, widthDp);
         height = Math.round(width * 1.5f);
+        rightGap = Ui.dp(c, 8);
+        setHasStableIds(true);
     }
 
+    public void setRowIndex(int row) { this.row = row; }
     public void setData(HomeRows.Row data) { this.data = data; notifyDataSetChanged(); }
+    public void setWatchedIds(Set<String> watchedIds) { this.watchedIds = watchedIds; }
     public MetaItem item(int position) { return data.items.get(position); }
+    public boolean isLandscape() { return landscape; }
 
     @Override public int getItemCount() { return data.items.size(); }
+
+    @Override public long getItemId(int position) {
+        MetaItem m = data.items.get(position);
+        return stableId(m.type, m.id);
+    }
+
+    public static long stableId(String a, String b) {
+        long h = 0xcbf29ce484222325L;
+        if (a != null) for (int i = 0; i < a.length(); i++) { h ^= a.charAt(i); h *= 0x100000001b3L; }
+        h ^= ':'; h *= 0x100000001b3L;
+        if (b != null) for (int i = 0; i < b.length(); i++) { h ^= b.charAt(i); h *= 0x100000001b3L; }
+        return h;
+    }
+
+    @Override public int getItemViewType(int position) { return landscape ? 1 : 0; }
 
     @Override public Holder onCreateViewHolder(ViewGroup parent, int viewType) {
         Context c = parent.getContext();
         CardView card = new CardView(c);
         RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(width, height);
-        lp.rightMargin = Ui.dp(c, grid ? 8 : GAP);
+        lp.rightMargin = rightGap;
         card.setLayoutParams(lp);
+        card.setLandscape(landscape);
         Holder h = new Holder(card);
         card.setOnFocusChangeListener((v, focused) -> {
+            Ui.scaleOnFocus(v, focused);
             int pos = h.getBindingAdapterPosition();
-            if (pos == RecyclerView.NO_POSITION) return;
-            if (!grid) {
-                setWide(h, focused, data.items.get(pos));
-                // The focused card sits at the row's left edge, as on Netflix.
-                if (focused && v.getParent() instanceof RecyclerView) {
-                    RecyclerView list = (RecyclerView) v.getParent();
-                    if (v.getLeft() != list.getPaddingLeft())
-                        ((LinearLayoutManager) list.getLayoutManager()).scrollToPositionWithOffset(pos, 0);
-                }
+            if (focused && pos != RecyclerView.NO_POSITION && pos < data.items.size()) {
+                listener.onFocus(row, pos, data.items.get(pos));
             }
-            if (focused) listener.onFocus(row, pos, data.items.get(pos));
         });
         card.setOnClickListener(v -> {
             int pos = h.getBindingAdapterPosition();
-            if (pos != RecyclerView.NO_POSITION) listener.onOpen(row, pos, data.items.get(pos));
+            if (pos != RecyclerView.NO_POSITION && pos < data.items.size()) listener.onOpen(row, pos, data.items.get(pos));
+        });
+        card.setOnLongClickListener(v -> {
+            int pos = h.getBindingAdapterPosition();
+            return pos != RecyclerView.NO_POSITION && pos < data.items.size() && listener.onLongPress(row, pos, data.items.get(pos));
         });
         return h;
     }
 
-    /** Widens a row card to 16:9 (focused) or back to a tall poster; the wide picture is loaded only while focused. */
-    private void setWide(Holder h, boolean on, MetaItem m) {
-        if (h.wideNow == on) return;
-        h.wideNow = on;
-        CardView card = h.card;
-        ViewGroup.LayoutParams lp = card.getLayoutParams();
-        lp.width = on ? wide : width;
-        card.setLayoutParams(lp);
-        card.setWide(on);
-        if (on) {
-            card.setName(m.name);
-            card.setLogoShown(false);
-            Images.load(card.wideSlot, m.wideImage(), wide, ok -> card.invalidate(), true);
-            Images.load(card.logoSlot, m.logoImage(), wide * 45 / 100, card::setLogoShown);
-        } else {
-            Images.load(card.wideSlot, null, 0);
-            Images.load(card.logoSlot, null, 0);
-        }
-    }
-
-    /** Only the IMDb badge changed (a rating was looked up). */
-    public static final Object BADGE = new Object();
+    /** Only the IMDb badge or watched mark changed. */
+    public static final Object BADGE = new Object(), WATCHED = new Object();
 
     @Override public void onBindViewHolder(Holder h, int position, java.util.List<Object> payloads) {
-        if (!payloads.isEmpty() && payloads.contains(BADGE)) { h.card.setBadge(io.github.iamalisufyan.stremioplus.tvnative.data.Features.on("badges") ? Ratings.of(data.items.get(position)) : null); return; }
+        if (!payloads.isEmpty()) {
+            MetaItem m = data.items.get(position);
+            if (payloads.contains(BADGE)) h.card.setBadge(io.github.iamalisufyan.stremioplus.tvnative.data.Features.on("badges") ? Ratings.of(m) : null);
+            if (payloads.contains(WATCHED)) h.card.setWatched(watchedIds != null && watchedIds.contains(m.id));
+            return;
+        }
         onBindViewHolder(h, position);
     }
 
@@ -115,22 +122,34 @@ public final class PosterAdapter extends RecyclerView.Adapter<PosterAdapter.Hold
         CardView card = h.card;
         card.setContentDescription(m.name);
         card.setName(m.name);
-        h.wideNow = !card.isFocused();       // forces setWide to apply the state below
-        setWide(h, !grid && card.isFocused(), m);
-        Images.load(card.posterSlot, m.poster != null ? m.poster : m.wideImage(), width, ok -> card.invalidate());
+        card.setSeries("series".equals(m.type));
+        card.setLandscape(landscape);
+        if (!card.isFocused() && (card.getScaleX() != 1f || card.getScaleY() != 1f)) {
+            card.animate().cancel();
+            card.setScaleX(1f);
+            card.setScaleY(1f);
+        }
+        String img = data.thumbs != null && position < data.thumbs.size() && data.thumbs.get(position) != null
+            ? data.thumbs.get(position)
+            : landscape ? m.wideImage() : (m.poster != null ? m.poster : m.wideImage());
+        Images.load(card.posterSlot, img, width, ok -> card.invalidate());
         card.setBadge(io.github.iamalisufyan.stremioplus.tvnative.data.Features.on("badges") ? Ratings.of(m) : null);
-        card.setProgress(data.progress == null ? 0 : Math.max(0, data.progress.get(position)));
+        card.setWatched(watchedIds != null && watchedIds.contains(m.id));
+        card.setProgress(data.progress != null && position < data.progress.size() ? Math.max(0, data.progress.get(position)) : 0);
+        card.setSubtitle(data.subtitles != null && position < data.subtitles.size() ? data.subtitles.get(position) : null);
     }
 
     @Override public void onViewRecycled(Holder h) {
+        if (h.card.getScaleX() != 1f || h.card.getScaleY() != 1f) {
+            h.card.animate().cancel();
+            h.card.setScaleX(1f);
+            h.card.setScaleY(1f);
+        }
         Images.load(h.card.posterSlot, null, 0);
-        Images.load(h.card.wideSlot, null, 0);
-        Images.load(h.card.logoSlot, null, 0);
     }
 
     public static final class Holder extends RecyclerView.ViewHolder {
         final CardView card;
-        boolean wideNow;
         Holder(CardView v) { super(v); card = v; }
     }
 }

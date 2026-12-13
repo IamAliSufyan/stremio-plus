@@ -31,11 +31,55 @@ public final class SourceTools {
         Facts(int seeders, double size, int quality) { this.seeders = seeders; this.size = size; this.quality = quality; }
     }
 
+    /** Size threshold (GB) above which a stream is flagged heavy for a weak 32-bit TV. */
+    public static final double HEAVY_GB = 25.0;
+
     private static final Pattern SEEDS = Pattern.compile("(?:👤|👥)\\s*(\\d+)"), SEEDS2 = Pattern.compile("(?i)seed(?:er)?s?\\W{0,3}(\\d+)");
     private static final Pattern SIZE = Pattern.compile("(?i)(?:💾|📦)\\s*([\\d.,]+)\\s*(TB|GB|MB)"), SIZE2 = Pattern.compile("(?i)([\\d.]+)\\s*(TB|GB|MB)\\b");
     private static final Pattern Q4 = Pattern.compile("(?i)2160p|\\b4k\\b|\\buhd\\b"), Q3 = Pattern.compile("(?i)1080p"),
         Q2 = Pattern.compile("(?i)720p"), Q1 = Pattern.compile("(?i)480p|\\bsd\\b");
     private static final Pattern FLAG = Pattern.compile("[\\x{1F1E6}-\\x{1F1FF}]{2}");
+    private static final Pattern HEAVY_AUDIO = Pattern.compile("(?i)\\btruehd\\b|\\bdts[- .]?hd(?:\\s*ma)?\\b|\\bdts[: -]?x\\b");
+
+    private static final Map<String, String> FLAG_NAMES = new LinkedHashMap<>();
+    static {
+        String[][] table = {
+            {"🇬🇧", "English"}, {"🇺🇸", "English (US)"}, {"🇦🇺", "English (AU)"}, {"🇨🇦", "English / French"},
+            {"🇫🇷", "French"}, {"🇩🇪", "German"}, {"🇪🇸", "Spanish"}, {"🇲🇽", "Spanish (Latin)"},
+            {"🇮🇹", "Italian"}, {"🇵🇹", "Portuguese"}, {"🇧🇷", "Portuguese (BR)"}, {"🇷🇺", "Russian"},
+            {"🇯🇵", "Japanese"}, {"🇰🇷", "Korean"}, {"🇨🇳", "Chinese"}, {"🇹🇼", "Chinese (TW)"},
+            {"🇮🇳", "Hindi"}, {"🇵🇰", "Urdu"}, {"🇸🇦", "Arabic"}, {"🇹🇷", "Turkish"},
+            {"🇵🇱", "Polish"}, {"🇳🇱", "Dutch"}, {"🇸🇪", "Swedish"}, {"🇳🇴", "Norwegian"},
+            {"🇩🇰", "Danish"}, {"🇫🇮", "Finnish"}, {"🇬🇷", "Greek"}, {"🇨🇿", "Czech"},
+            {"🇭🇺", "Hungarian"}, {"🇷🇴", "Romanian"}, {"🇺🇦", "Ukrainian"}, {"🇮🇱", "Hebrew"},
+            {"🇹🇭", "Thai"}, {"🇻🇳", "Vietnamese"}, {"🇮🇩", "Indonesian"}, {"🇵🇭", "Tagalog"},
+            {"🇧🇬", "Bulgarian"}, {"🇭🇷", "Croatian"}, {"🇷🇸", "Serbian"}, {"🇸🇰", "Slovak"},
+            {"🇸🇮", "Slovenian"}, {"🇮🇷", "Persian"}, {"🇧🇩", "Bengali"}, {"🇲🇾", "Malay"},
+            {"🇦🇷", "Spanish (AR)"}, {"🇨🇴", "Spanish (CO)"}, {"🇦🇹", "German (AT)"}, {"🇨🇭", "German / French"},
+        };
+        for (String[] pair : table) FLAG_NAMES.put(pair[0], pair[1]);
+    }
+
+    /** Full language name for a flag emoji, or null when unknown. */
+    public static String languageName(String flag) { return flag == null ? null : FLAG_NAMES.get(flag); }
+
+    /** "🇬🇧 English" for known flags, or the flag emoji alone when unknown. */
+    public static String languageLabel(String flag) {
+        if (flag == null) return "";
+        String name = FLAG_NAMES.get(flag);
+        return name == null ? flag : flag + " " + name;
+    }
+
+    /** True for direct HTTP streams (not torrents). */
+    public static boolean isDirect(StreamItem s) { return s != null && s.url != null && s.infoHash == null; }
+
+    /** True when the source is likely too heavy for a weak TV: >25 GB or lossless TrueHD/DTS-HD/DTS:X audio. */
+    public static boolean isHeavy(StreamItem s) { return s != null && isHeavy(text(s)); }
+
+    public static boolean isHeavy(String text) {
+        if (text == null || text.isEmpty()) return false;
+        return facts(text).size > HEAVY_GB || HEAVY_AUDIO.matcher(text).find();
+    }
 
     public static String text(StreamItem s) { return (s.name == null ? "" : s.name) + "\n" + (s.title == null ? "" : s.title); }
 
@@ -128,7 +172,10 @@ public final class SourceTools {
         for (String id : on) if (id.startsWith("lang:")) flags.putIfAbsent(id.substring(5), 0);
         List<Map.Entry<String, Integer>> sorted = new ArrayList<>(flags.entrySet());
         Collections.sort(sorted, (a, b) -> b.getValue() - a.getValue());
-        for (int i = 0; i < sorted.size() && i < 16; i++) out.add(new Chip("lang:" + sorted.get(i).getKey(), sorted.get(i).getKey(), "Language"));
+        for (int i = 0; i < sorted.size() && i < 16; i++) {
+            String flag = sorted.get(i).getKey();
+            out.add(new Chip("lang:" + flag, languageLabel(flag), "Languages"));
+        }
         return out;
     }
 
@@ -152,5 +199,107 @@ public final class SourceTools {
         List<StreamItem> out = new ArrayList<>();
         for (StreamItem s : list) if (matches(text(s), on, search)) out.add(s);
         return out;
+    }
+
+    /** Quick pill filter above the sources list: "all", "4k", "1080p", or "direct". */
+    public static List<StreamItem> quickFilter(List<StreamItem> list, String mode) {
+        if (list == null) return new ArrayList<>();
+        if (mode == null || mode.isEmpty() || "all".equals(mode)) return new ArrayList<>(list);
+        List<StreamItem> out = new ArrayList<>();
+        for (StreamItem s : list) {
+            if ("direct".equals(mode)) {
+                if (isDirect(s)) out.add(s);
+            } else if ("4k".equals(mode)) {
+                if (facts(text(s)).quality == 4) out.add(s);
+            } else if ("1080p".equals(mode)) {
+                if (facts(text(s)).quality == 3) out.add(s);
+            } else {
+                out.add(s);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Picks the best playable source from the user's own addons for Instant Play:
+     * never picks a heavy source (>25 GB or TrueHD/DTS-HD/DTS:X) when a lighter one exists,
+     * prefers matching language(s) and preferredQuality ("4k", "1080p", "720p", "480p", or "" for best),
+     * then direct streams / most seeders, keeping addon order on ties.
+     */
+    public static StreamItem pickBest(List<StreamItem> list, String preferredQuality, List<String> preferredLanguages) {
+        if (list == null || list.isEmpty()) return null;
+        List<StreamItem> playable = new ArrayList<>();
+        List<StreamItem> light = new ArrayList<>();
+        for (StreamItem s : list) {
+            if (s == null || !s.playable()) continue;
+            playable.add(s);
+            if (!isHeavy(s)) light.add(s);
+        }
+        List<StreamItem> pool = light.isEmpty() ? playable : light;
+        if (pool.isEmpty()) return null;
+
+        int wantQ = parseQualityPref(preferredQuality);
+        List<String> langs = new ArrayList<>();
+        if (preferredLanguages != null) {
+            for (String l : preferredLanguages) {
+                if (l != null && !l.trim().isEmpty()) langs.add(l.trim().toLowerCase(Locale.ROOT));
+            }
+        }
+
+        StreamItem best = null;
+        int bestLang = -1, bestQScore = Integer.MIN_VALUE, bestRel = Integer.MIN_VALUE;
+        for (StreamItem s : pool) {
+            String t = text(s);
+            Facts f = facts(t);
+            int lang = matchesLanguage(t, langs) ? 1 : 0;
+            int qScore = qualityScore(f.quality, wantQ);
+            int rel = isDirect(s) && f.seeders < 0 ? 1000 : f.seeders;
+            if (best == null
+                || lang > bestLang
+                || (lang == bestLang && qScore > bestQScore)
+                || (lang == bestLang && qScore == bestQScore && rel > bestRel)) {
+                best = s;
+                bestLang = lang;
+                bestQScore = qScore;
+                bestRel = rel;
+            }
+        }
+        return best;
+    }
+
+    private static int parseQualityPref(String pref) {
+        if (pref == null) return 0;
+        String p = pref.trim().toLowerCase(Locale.ROOT);
+        if (p.equals("4k") || p.equals("2160p") || p.equals("uhd")) return 4;
+        if (p.equals("1080p") || p.equals("fhd")) return 3;
+        if (p.equals("720p") || p.equals("hd")) return 2;
+        if (p.equals("480p") || p.equals("sd")) return 1;
+        return 0;
+    }
+
+    private static int qualityScore(int actual, int want) {
+        if (want <= 0) return actual;                        // no preference: higher quality wins
+        if (actual == want) return 100;                      // exact match
+        if (actual > 0 && actual < want) return 50 + actual; // prefer closest lower quality over oversized
+        if (actual > want) return 20 - (actual - want);      // then closest higher quality
+        return 0;                                            // unknown quality last
+    }
+
+    private static boolean matchesLanguage(String text, List<String> langs) {
+        if (langs.isEmpty()) return false;
+        String lower = text.toLowerCase(Locale.ROOT);
+        for (String want : langs) {
+            if (lower.contains(want)) return true;
+        }
+        for (Matcher m = FLAG.matcher(text); m.find(); ) {
+            String name = languageName(m.group());
+            if (name != null) {
+                String nl = name.toLowerCase(Locale.ROOT);
+                for (String want : langs) {
+                    if (nl.startsWith(want) || nl.contains(want)) return true;
+                }
+            }
+        }
+        return false;
     }
 }

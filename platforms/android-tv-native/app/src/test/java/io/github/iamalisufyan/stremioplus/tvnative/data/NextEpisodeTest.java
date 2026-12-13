@@ -32,15 +32,49 @@ public class NextEpisodeTest {
     }
 
     @Test public void nextSourceKeepsTheSameRelease() throws Exception {
-        StreamItem was = s("Torrentio", "Torrentio 1080p", "torrentio|1080p|WEB");
-        List<StreamItem> list = Arrays.asList(s("Other", "Other 1080p", null), s("Torrentio", "Torrentio 4k", "torrentio|4k"),
-            s("Torrentio", "Torrentio 1080p", "torrentio|1080p|WEB"));
-        assertEquals("torrentio|1080p|WEB", Sources.sameKind(was, list).bingeGroup);
+        StreamItem was = s("Sample Addon", "Sample Addon 1080p", "sample addon|1080p|WEB");
+        List<StreamItem> list = Arrays.asList(s("Other", "Other 1080p", null), s("Sample Addon", "Sample Addon 4k", "sample addon|4k"),
+            s("Sample Addon", "Sample Addon 1080p", "sample addon|1080p|WEB"));
+        assertEquals("sample addon|1080p|WEB", Sources.sameKind(was, list).bingeGroup);
         // No matching group: the same addon and name, then the same addon, then the first.
-        StreamItem plain = s("Torrentio", "Torrentio 4k", null);
-        assertEquals("Torrentio 4k", Sources.sameKind(plain, list).name);
-        assertEquals("Torrentio", Sources.sameKind(s("Torrentio", "Torrentio 720p", null), list).addonName);
+        StreamItem plain = s("Sample Addon", "Sample Addon 4k", null);
+        assertEquals("Sample Addon 4k", Sources.sameKind(plain, list).name);
+        assertEquals("Sample Addon", Sources.sameKind(s("Sample Addon", "Sample Addon 720p", null), list).addonName);
         assertEquals("Other", Sources.sameKind(s("Gone", "X", null), list).addonName);
         assertNull(Sources.sameKind(was, java.util.Collections.emptyList()));
+    }
+
+    @Test public void initialSeasonMatchesNextEpisodeAndFormatsDates() throws Exception {
+        MetaItem m = show();
+        assertEquals(Arrays.asList(1, 2, 0), Sources.seasons(m));
+        assertEquals(1, Sources.initialSeason(m, null));
+
+        LibraryItem inS2 = LibraryItem.parse(new JSONObject()
+            .put("_id", "tt9").put("type", "series").put("name", "Show")
+            .put("state", new JSONObject().put("video_id", "tt9:2:1").put("timeOffset", 5000)));
+        assertEquals(2, Sources.initialSeason(m, inS2));
+
+        assertEquals("Dec 11, 2011", Sources.formatDate("2011-12-11T00:00:00.000Z"));
+        assertEquals("Jan 5, 1922", Sources.formatDate("1922-01-05"));
+        assertNull(Sources.formatDate(null));
+        assertNull(Sources.formatDate(""));
+
+        List<Video> s1 = Arrays.asList(
+            new Video("tt9:1:1", "E1", 1, 1, null, null),
+            new Video("tt9:1:2", "E2", 1, 2, null, null));
+        assertEquals(1, Sources.firstUnwatched(s1, new java.util.HashSet<>(Arrays.asList("tt9:1:1"))));
+        assertEquals(-1, Sources.firstUnwatched(s1, new java.util.HashSet<>(Arrays.asList("tt9:1:1", "tt9:1:2"))));
+    }
+
+    @Test public void metaParsesTrailersAndPeople() throws Exception {
+        JSONObject o = new JSONObject()
+            .put("id", "tt1").put("type", "movie").put("name", "Nosferatu")
+            .put("trailers", new JSONArray().put(new JSONObject().put("source", "yt123").put("type", "Trailer")))
+            .put("director", new JSONArray().put("F. W. Murnau"))
+            .put("cast", new JSONArray().put("Max Schreck").put("Gustav von Wangenheim").put("F. W. Murnau"));
+        MetaItem m = MetaItem.parse(o);
+        assertEquals("yt123", m.trailerId());
+        assertEquals(Arrays.asList("F. W. Murnau", "Max Schreck", "Gustav von Wangenheim"), m.people(8));
+        assertEquals(2, m.people(2).size());
     }
 }

@@ -15,6 +15,8 @@ public final class MetaCache {
 
     public static MetaItem cached(String type, String id) { return CACHE.get(type + "/" + id); }
 
+    public static void clear() { CACHE.evictAll(); }
+
     /** Blocking: call off the UI thread. Null when no addon has it. */
     public static MetaItem get(String type, String id) {
         MetaItem m = cached(type, id);

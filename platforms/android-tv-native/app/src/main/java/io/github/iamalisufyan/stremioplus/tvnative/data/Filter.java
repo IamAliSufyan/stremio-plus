@@ -9,11 +9,13 @@ import java.util.TreeSet;
 /** The mod's filters: genre, decade and rating (Library), watched (Discover), Sort by IMDb (both). */
 public final class Filter {
     public static final String ALL = "all", HIDE = "hide", ONLY = "only";
+    public static final String SORT_RECENT = "recent", SORT_RATING = "rating", SORT_YEAR = "year", SORT_TITLE = "title";
     public String genre;
     /** 1960 for the 1960s; 0 for any. */
     public int decade;
     public double minRating;
     public boolean byRating;
+    public String sort = SORT_RECENT;
     public String watched = ALL;
 
     public List<MetaItem> apply(List<MetaItem> items, Set<String> watchedIds) {
@@ -25,11 +27,41 @@ public final class Filter {
             if (watchedIds != null && !ALL.equals(watched) && watchedIds.contains(m.id) == HIDE.equals(watched)) continue;
             out.add(m);
         }
-        if (byRating) Collections.sort(out, (a, b) -> Double.compare(TitleInfo.rating(b), TitleInfo.rating(a)));   // stable; unrated (0) last
+        String mode = byRating ? SORT_RATING : (sort == null ? SORT_RECENT : sort);
+        if (SORT_RATING.equals(mode)) {
+            Collections.sort(out, (a, b) -> Double.compare(TitleInfo.rating(b), TitleInfo.rating(a)));   // stable; unrated (0) last
+        } else if (SORT_YEAR.equals(mode)) {
+            Collections.sort(out, (a, b) -> Integer.compare(TitleInfo.year(b), TitleInfo.year(a)));
+        } else if (SORT_TITLE.equals(mode)) {
+            Collections.sort(out, (a, b) -> {
+                String na = a.name == null ? "" : a.name, nb = b.name == null ? "" : b.name;
+                return na.compareToIgnoreCase(nb);
+            });
+        }
         return out;
     }
 
-    public boolean isDefault() { return genre == null && decade == 0 && minRating == 0 && !byRating && ALL.equals(watched); }
+    public boolean isDefault() {
+        return genre == null && decade == 0 && minRating == 0 && !byRating
+            && (sort == null || SORT_RECENT.equals(sort)) && ALL.equals(watched);
+    }
+
+    public void reset() {
+        genre = null;
+        decade = 0;
+        minRating = 0;
+        byRating = false;
+        sort = SORT_RECENT;
+        watched = ALL;
+    }
+
+    public String sortLabel() {
+        String mode = byRating ? SORT_RATING : (sort == null ? SORT_RECENT : sort);
+        if (SORT_RATING.equals(mode)) return "IMDb Rating";
+        if (SORT_YEAR.equals(mode)) return "Release Year";
+        if (SORT_TITLE.equals(mode)) return "A–Z";
+        return "Recently Added";
+    }
 
     public void nextWatched() { watched = ALL.equals(watched) ? HIDE : HIDE.equals(watched) ? ONLY : ALL; }
 

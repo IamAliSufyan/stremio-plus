@@ -1,14 +1,12 @@
 package io.github.iamalisufyan.stremioplus.tvnative;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
-import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -21,49 +19,73 @@ import io.github.iamalisufyan.stremioplus.tvnative.data.Account;
 import io.github.iamalisufyan.stremioplus.tvnative.data.Addon;
 import io.github.iamalisufyan.stremioplus.tvnative.data.Api;
 import io.github.iamalisufyan.stremioplus.tvnative.data.ContinueWatching;
+import io.github.iamalisufyan.stremioplus.tvnative.data.Features;
 import io.github.iamalisufyan.stremioplus.tvnative.data.HomeRows;
 import io.github.iamalisufyan.stremioplus.tvnative.data.LibraryItem;
 import io.github.iamalisufyan.stremioplus.tvnative.data.MetaItem;
-import io.github.iamalisufyan.stremioplus.tvnative.ui.Skeleton;
-import io.github.iamalisufyan.stremioplus.tvnative.ui.Images;
-import io.github.iamalisufyan.stremioplus.tvnative.ui.PosterAdapter;
-import io.github.iamalisufyan.stremioplus.tvnative.ui.TopBar;
 import io.github.iamalisufyan.stremioplus.tvnative.data.Ratings;
 import io.github.iamalisufyan.stremioplus.tvnative.data.RowPrefs;
-import io.github.iamalisufyan.stremioplus.tvnative.data.Features;
+import io.github.iamalisufyan.stremioplus.tvnative.ui.Choice;
+import io.github.iamalisufyan.stremioplus.tvnative.ui.Images;
+import io.github.iamalisufyan.stremioplus.tvnative.ui.PosterAdapter;
 import io.github.iamalisufyan.stremioplus.tvnative.ui.RowsAdapter;
+import io.github.iamalisufyan.stremioplus.tvnative.ui.Skeleton;
+import io.github.iamalisufyan.stremioplus.tvnative.ui.TopBar;
 import io.github.iamalisufyan.stremioplus.tvnative.ui.Ui;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.Future;
 
 /**
- * Home, laid out like Netflix's 2025 TV app: the top bar, a hero card (a featured title, inset with
- * rounded corners, the page tinted from its picture), and rows of cards. Going down from the hero, it
- * slides away and the focused row sits just under the top bar, with the focused title's details under it.
- * The remote moves are handled here so they're predictable: Up/Down change rows and land on the
- * card that row had last, Left/Right stay inside a row, Back goes to the hero, then the top bar, then exits.
+ * Home: fixed ambient spotlight area at the top (~43% of screen) that follows the focused card
+ * (debounced 250 ms), quick type filter pills (All | Movies | Series), and uniform rows below.
+ * Continue watching renders as 16:9 cards with episode still / backdrop and time remaining.
  */
 public final class HomeActivity extends Activity implements PosterAdapter.Listener {
-    private static final int BILLBOARD_DELAY = 300;
+    private static final int AMBIENT_DELAY = 250;
+    private static final String CONTINUE = "Continue watching";
+
     private long lastOpen;
     private FrameLayout root;
     private TopBar bar;
     private final int madeAt = Features.generation;
-    private TextView message, retry;
-    // The hero card.
+    private boolean spotlightOn;
+    private int ambientH;
+
+    // Ambient spotlight header.
     private FrameLayout hero;
     private ImageView heroImage, heroLogo;
     private TextView heroTitle, heroMeta, heroText, heroPlay, heroInfo;
-    private MetaItem heroItem;
-    private boolean heroMode = true;
-    private int rowsShift;
+    private MetaItem spotlightItem, shownItem;
+    private String shownBackdrop;
+
+    // Quick type filter pills (in-memory, not persisted).
+    private LinearLayout pillsBar;
+    private TextView pillAll, pillMovies, pillSeries;
+    private String typeFilter = "all";
+
+    // Rows list.
     private RecyclerView rowsList;
     private RowsAdapter rows;
-    private int currentRow, rowTop;
-    private MetaItem pendingBillboard;
-    private final Runnable showBillboard = this::showBillboard;
+    private int currentRow;
+    private boolean rowsScrolling;
+    private MetaItem pendingAmbient;
+    private final Runnable showAmbient = this::showAmbient;
+
+    // Error & empty states.
+    private LinearLayout errorBox;
+    private ImageView errorIcon;
+    private TextView message, retry, openDownloads;
+    private Future<?> loading;
+    private View skeleton;
+
+    /** Every row, hidden ones included; what's shown follows Edit home rows and typeFilter. */
+    private List<HomeRows.Row> allRows = new ArrayList<>();
+    private List<HomeRows.Row> visibleRows = new ArrayList<>();
+    private String shownPrefs = "";
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -77,19 +99,22 @@ public final class HomeActivity extends Activity implements PosterAdapter.Listen
     }
 
     private void buildViews() {
-        int w = getResources().getDisplayMetrics().widthPixels, h = getResources().getDisplayMetrics().heightPixels;
+        int w = getResources().getDisplayMetrics().widthPixels;
+        int h = getResources().getDisplayMetrics().heightPixels;
+        spotlightOn = Features.on("spotlight");
+        ambientH = spotlightOn ? Math.max(Ui.dp(this, 246), Math.round(h * 0.43f)) : 0;
+
         root = new FrameLayout(this);
         root.setBackgroundColor(Ui.BG);
 
-        buildHero(w, h);
+        buildAmbient(w);
 
-        // Netflix's top bar.
         bar = new TopBar(this, TopBar.HOME, this::focusContent);
         root.addView(bar.view, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
 
-        // Rows: everything under the top bar; the row with focus sits at the top.
+        buildPills();
+
         rowsList = new RecyclerView(this);
-        // Home moves rows itself (focused row at the top); RecyclerView's own scroll-to-focus would fight it.
         rowsList.setLayoutManager(new LinearLayoutManager(this) {
             @Override public boolean requestChildRectangleOnScreen(RecyclerView parent, View child, android.graphics.Rect rect,
                                                                    boolean immediate, boolean focusedChildVisible) { return false; }
@@ -97,232 +122,318 @@ public final class HomeActivity extends Activity implements PosterAdapter.Listen
         rowsList.setItemAnimator(null);
         rowsList.setClipChildren(false);
         rowsList.setClipToPadding(false);
-        rowsList.setPadding(0, 0, 0, h / 2);
-        rowTop = 0;                    // the row above must not peek in under the top bar
+        rowsList.setPadding(0, Ui.dp(this, 8), 0, h / 2);
         rowsList.setItemViewCacheSize(4);
+        rowsList.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            @Override public void onScrollStateChanged(RecyclerView rv, int newState) {
+                rowsScrolling = newState != RecyclerView.SCROLL_STATE_IDLE;
+                if (rowsScrolling) App.cancel(showAmbient);
+                else if (pendingAmbient != null) App.mainDelayed(showAmbient, AMBIENT_DELAY);
+            }
+        });
+        int rowsTop = spotlightOn ? ambientH : Ui.dp(this, 108);
         FrameLayout.LayoutParams rp = new FrameLayout.LayoutParams(-1, -1);
-        rp.topMargin = Ui.dp(this, 66);
+        rp.topMargin = rowsTop;
         root.addView(rowsList, rp);
-        // While the hero shows, the rows start under it (the first row's title and card tops peek in).
-        rowsShift = Ui.dp(this, 70 + HERO_H + 26) - rp.topMargin;
-        rowsList.setTranslationY(rowsShift);
-        bar.view.bringToFront();
 
-        skeleton = Skeleton.rows(this, 3);
+        bar.view.bringToFront();
+        pillsBar.bringToFront();
+
+        skeleton = Skeleton.rows(this, 3, spotlightOn ? Math.max(0, ambientH - Ui.dp(this, 108)) : 0);
         FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(-1, -2);
-        sp.topMargin = rp.topMargin;
+        sp.topMargin = Ui.dp(this, 108);
         root.addView(skeleton, sp);
         Skeleton.show(skeleton, false);
-        message = Ui.text(this, 18, Ui.TEXT_DIM, false, 3);
-        message.setGravity(Gravity.CENTER);
-        root.addView(message, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
-        retry = Ui.button(this, "Try again", true);
-        retry.setVisibility(View.GONE);
-        Ui.onOk(retry, this::load);
-        FrameLayout.LayoutParams rtp = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER);
-        rtp.topMargin = Ui.dp(this, 90);
-        root.addView(retry, rtp);
+
+        buildErrorState();
         setContentView(root);
     }
 
-    // ---- The hero card -------------------------------------------------------------------
-
-    /** Hero card height in dp (Netflix: 770 px, inset 68 px from the sides and 141 px from the top). */
-    private static final int HERO_H = 385;
-
-    private void buildHero(int w, int h) {
+    private void buildAmbient(int w) {
         hero = new FrameLayout(this);
-        int r = Ui.dp(this, 12);
-        hero.setBackground(Ui.round(Ui.BG2, r, 0, 0));
-        hero.setOutlineProvider(new android.view.ViewOutlineProvider() {
-            @Override public void getOutline(View v, android.graphics.Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), r); }
-        });
-        hero.setClipToOutline(true);
+        hero.setBackgroundColor(Ui.BG);
+
         heroImage = new ImageView(this);
         heroImage.setScaleType(ImageView.ScaleType.CENTER_CROP);
         hero.addView(heroImage, new FrameLayout.LayoutParams(-1, -1));
+
+        int bg = Ui.BG & 0x00FFFFFF;
         View fadeLeft = new View(this);
-        fadeLeft.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0xE60C0B11, 0x800C0B11, 0x000C0B11}));
-        hero.addView(fadeLeft, new FrameLayout.LayoutParams(w * 6 / 10, -1, Gravity.START));
+        fadeLeft.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+            new int[]{bg | 0xF2000000, bg | 0xB8000000, bg}));
+        hero.addView(fadeLeft, new FrameLayout.LayoutParams(w * 65 / 100, -1, Gravity.START));
+
         View fadeBottom = new View(this);
-        fadeBottom.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[]{0xB30C0B11, 0x000C0B11}));
-        hero.addView(fadeBottom, new FrameLayout.LayoutParams(-1, Ui.dp(this, HERO_H) / 2, Gravity.BOTTOM));
+        fadeBottom.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
+            new int[]{Ui.BG, bg | 0xB8000000, bg}));
+        hero.addView(fadeBottom, new FrameLayout.LayoutParams(-1, Math.max(1, ambientH * 65 / 100), Gravity.BOTTOM));
 
         LinearLayout info = new LinearLayout(this);
         info.setOrientation(LinearLayout.VERTICAL);
-        int pad = Ui.dp(this, 24);
-        info.setPadding(pad, 0, pad, pad);
+        info.setPadding(Ui.dp(this, Ui.EDGE), 0, Ui.dp(this, Ui.EDGE), Ui.dp(this, 12));
+
         FrameLayout heading = new FrameLayout(this);
-        heroTitle = Ui.text(this, Ui.HERO, Ui.FOCUS, true, 2);
+        heroTitle = Ui.text(this, 24, Ui.FOCUS, true, 1);
+        heroTitle.setShadowLayer(4, 0, 2, 0xCC000000);
         heading.addView(heroTitle, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+
         heroLogo = new ImageView(this);
         heroLogo.setAdjustViewBounds(true);
-        heroLogo.setMaxWidth(Ui.dp(this, 300));
-        heroLogo.setMaxHeight(Ui.dp(this, 90));
+        heroLogo.setMaxWidth(Ui.dp(this, 260));
+        heroLogo.setMaxHeight(Ui.dp(this, 42));
         heroLogo.setScaleType(ImageView.ScaleType.FIT_START);
         heading.addView(heroLogo, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START));
-        info.addView(heading, new LinearLayout.LayoutParams(-1, Ui.dp(this, 90)));
-        heroMeta = Ui.text(this, Ui.META, Ui.FOCUS, true, 1);
-        heroMeta.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 10));
-        heroText = Ui.text(this, Ui.BODY, Ui.TEXT, false, 3);
-        heroText.setLineSpacing(Ui.dp(this, 4), 1f);
-        info.addView(heroMeta);
-        info.addView(heroText, new LinearLayout.LayoutParams(w * 42 / 100, -2));
-        LinearLayout buttons = new LinearLayout(this);
-        buttons.setPadding(0, Ui.dp(this, 24), 0, 0);
-        heroPlay = Ui.button(this, "Play", R.drawable.ic_play, true);
-        heroInfo = Ui.button(this, "More Info", R.drawable.ic_info, false);
-        buttons.addView(heroPlay);
-        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2);
-        bp.leftMargin = Ui.dp(this, 8);
-        buttons.addView(heroInfo, bp);
-        info.addView(buttons);
-        Ui.onOk(heroPlay, () -> openHero(true));
-        Ui.onOk(heroInfo, () -> openHero(false));
-        hero.addView(info, new FrameLayout.LayoutParams(w * 62 / 100, -2, Gravity.BOTTOM | Gravity.START));
-        hero.setVisibility(View.INVISIBLE);
+        info.addView(heading, new LinearLayout.LayoutParams(-1, Ui.dp(this, 42)));
 
-        FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(-1, Ui.dp(this, HERO_H));
-        hp.leftMargin = hp.rightMargin = Ui.dp(this, Ui.EDGE);
-        hp.topMargin = Ui.dp(this, 70);
-        root.addView(hero, hp);
+        heroMeta = Ui.text(this, 13, Ui.FOCUS, true, 1);
+        heroMeta.setShadowLayer(3, 0, 1, 0xCC000000);
+        heroMeta.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 4));
+        info.addView(heroMeta, new LinearLayout.LayoutParams(-1, -2));
+
+        heroText = Ui.text(this, 13.5f, Ui.TEXT, false, 3);
+        heroText.setShadowLayer(3, 0, 1, 0xCC000000);
+        heroText.setLineSpacing(Ui.dp(this, 2), 1f);
+        info.addView(heroText, new LinearLayout.LayoutParams(w * 46 / 100, -2));
+
+        LinearLayout buttons = new LinearLayout(this);
+        buttons.setPadding(0, Ui.dp(this, 10), 0, 0);
+        heroPlay = Ui.button(this, "Play", R.drawable.ic_play, true);
+        heroPlay.setMinHeight(Ui.dp(this, 38));
+        heroInfo = Ui.button(this, "More Info", R.drawable.ic_info, false);
+        heroInfo.setMinHeight(Ui.dp(this, 38));
+        buttons.addView(heroPlay, new LinearLayout.LayoutParams(-2, -2));
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2);
+        bp.leftMargin = Ui.dp(this, 10);
+        buttons.addView(heroInfo, bp);
+        info.addView(buttons, new LinearLayout.LayoutParams(-2, -2));
+
+        Ui.onOk(heroPlay, () -> openShown(true));
+        Ui.onOk(heroInfo, () -> openShown(false));
+        hero.addView(info, new FrameLayout.LayoutParams(w * 65 / 100, -2, Gravity.BOTTOM | Gravity.START));
+        hero.setVisibility(spotlightOn ? View.INVISIBLE : View.GONE);
+        root.addView(hero, new FrameLayout.LayoutParams(-1, ambientH, Gravity.TOP));
     }
 
-    /** The featured title: the first title of the first catalog row (Continue watching isn't featured). */
-    private void fillHero(List<HomeRows.Row> visible) {
-        heroItem = null;
-        for (HomeRows.Row r : visible) if (!r.title.equals(CONTINUE) && !r.items.isEmpty()) { heroItem = r.items.get(0); break; }
-        if (heroItem == null && !visible.isEmpty() && !visible.get(0).items.isEmpty()) heroItem = visible.get(0).items.get(0);
-        if (!io.github.iamalisufyan.stremioplus.tvnative.data.Features.on("spotlight")) heroItem = null;
-        if (heroItem == null) { hero.setVisibility(View.GONE); return; }
-        MetaItem m = heroItem;
+    private void buildPills() {
+        pillsBar = new LinearLayout(this);
+        pillsBar.setOrientation(LinearLayout.HORIZONTAL);
+        pillsBar.setPadding(Ui.dp(this, Ui.EDGE), 0, Ui.dp(this, Ui.EDGE), 0);
+        pillAll = typePill("All", "all");
+        pillMovies = typePill("Movies", "movie");
+        pillSeries = typePill("Series", "series");
+        pillsBar.setVisibility(View.INVISIBLE);
+        FrameLayout.LayoutParams pp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
+        pp.topMargin = Ui.dp(this, 73);
+        root.addView(pillsBar, pp);
+        stylePills();
+    }
+
+    private TextView typePill(String label, String value) {
+        TextView b = Ui.filterChip(this, 0);
+        b.setMinHeight(Ui.dp(this, 30));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.rightMargin = Ui.dp(this, 8);
+        pillsBar.addView(b, lp);
+        b.setText(label);
+        Ui.onOk(b, () -> {
+            if (typeFilter.equals(value)) return;
+            typeFilter = value;
+            stylePills();
+            applyTypeFilter();
+        });
+        return b;
+    }
+
+    private void stylePills() {
+        Ui.setChipActive(pillAll, "all".equals(typeFilter));
+        Ui.setChipActive(pillMovies, "movie".equals(typeFilter));
+        Ui.setChipActive(pillSeries, "series".equals(typeFilter));
+    }
+
+    private void buildErrorState() {
+        errorBox = new LinearLayout(this);
+        errorBox.setOrientation(LinearLayout.VERTICAL);
+        errorBox.setGravity(Gravity.CENTER_HORIZONTAL);
+        errorBox.setVisibility(View.GONE);
+
+        errorIcon = new ImageView(this);
+        errorIcon.setImageDrawable(Ui.icon(this, R.drawable.ic_wifi_off, 40, Ui.TEXT_DIM));
+        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40));
+        ip.bottomMargin = Ui.dp(this, 14);
+        errorBox.addView(errorIcon, ip);
+
+        message = Ui.text(this, 18, Ui.TEXT_DIM, false, 3);
+        message.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-2, -2);
+        mp.bottomMargin = Ui.dp(this, 20);
+        errorBox.addView(message, mp);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setGravity(Gravity.CENTER);
+        retry = Ui.button(this, "Try again", true);
+        Ui.onOk(retry, this::load);
+        actions.addView(retry, new LinearLayout.LayoutParams(-2, -2));
+
+        openDownloads = Ui.button(this, "Open Downloads", R.drawable.ic_download, false);
+        openDownloads.setVisibility(View.GONE);
+        Ui.onOk(openDownloads, () -> startActivity(new Intent(this, DownloadsActivity.class)));
+        LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(-2, -2);
+        dp.leftMargin = Ui.dp(this, 12);
+        actions.addView(openDownloads, dp);
+        errorBox.addView(actions, new LinearLayout.LayoutParams(-2, -2));
+
+        root.addView(errorBox, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+    }
+
+    // ---- Ambient spotlight updates -------------------------------------------------------
+
+    private void pickSpotlight(List<HomeRows.Row> visible) {
+        spotlightItem = null;
+        for (HomeRows.Row r : visible) {
+            if (!r.title.equals(CONTINUE) && !r.items.isEmpty()) { spotlightItem = r.items.get(0); break; }
+        }
+        if (spotlightItem == null && !visible.isEmpty() && !visible.get(0).items.isEmpty()) {
+            spotlightItem = visible.get(0).items.get(0);
+        }
+        if (!spotlightOn || spotlightItem == null) {
+            hero.setVisibility(View.GONE);
+            return;
+        }
         hero.setVisibility(View.VISIBLE);
-        heroTitle.setText(m.name);
+        bindAmbient(spotlightItem);
+    }
+
+    private void showAmbient() {
+        if (rowsScrolling || !spotlightOn) return;
+        final MetaItem m = pendingAmbient;
+        if (m == null) return;
+        MetaItem show = m;
+        if (m.description == null) {
+            MetaItem full = MetaCache.cached(m.type, m.id);
+            if (full != null) show = full;
+            else App.io().execute(() -> {
+                MetaItem got = MetaCache.get(m.type, m.id);
+                if (got != null) App.main(() -> {
+                    if (pendingAmbient == m && !isFinishing()) { pendingAmbient = got; bindAmbient(got); }
+                });
+            });
+        }
+        bindAmbient(show);
+    }
+
+    private void bindAmbient(MetaItem m) {
+        if (!spotlightOn || m == null) return;
+        shownItem = m;
+        hero.setVisibility(View.VISIBLE);
+        heroTitle.setText(m.name != null ? m.name : "");
         heroTitle.setVisibility(View.VISIBLE);
-        Images.load(heroLogo, m.logoImage(), Ui.dp(this, 300), ok -> heroTitle.setVisibility(ok ? View.INVISIBLE : View.VISIBLE), true);
+        Images.load(heroLogo, m.logoImage(), Ui.dp(this, 260),
+            ok -> heroTitle.setVisibility(ok ? View.INVISIBLE : View.VISIBLE), true);
         CharSequence line = Ui.metaLine(m.releaseInfo, m.runtime, m.genreLine(), Ratings.of(m));
         heroMeta.setText(line);
         heroMeta.setVisibility(line.length() > 0 ? View.VISIBLE : View.GONE);
         heroText.setText(m.description == null ? "" : m.description);
-        Images.load(heroImage, m.wideImage(), getResources().getDisplayMetrics().widthPixels * 3 / 4, ok -> { if (ok) tintPage(); }, true);
+
+        if (!Store.backdropsOn()) {
+            shownBackdrop = null;
+            heroImage.setImageDrawable(null);
+            return;
+        }
+        String pic = m.wideImage();
+        if (pic == null || pic.equals(shownBackdrop)) return;
+        shownBackdrop = pic;
+        int targetW = Math.min(960, getResources().getDisplayMetrics().widthPixels * 2 / 3);
+        Images.load(heroImage, pic, targetW, ok -> {
+            if (!ok || !Ui.animationsOn()) { heroImage.setAlpha(1f); return; }
+            heroImage.animate().cancel();
+            heroImage.setAlpha(0f);
+            heroImage.animate().alpha(1f).setDuration(150).start();
+        }, true);
     }
 
-    /** As on Netflix, the page behind the hero takes a dark shade of its picture's colour. */
-    private void tintPage() {
-        android.graphics.drawable.Drawable d = heroImage.getDrawable();
-        if (!(d instanceof android.graphics.drawable.BitmapDrawable)) return;
-        android.graphics.Bitmap b = ((android.graphics.drawable.BitmapDrawable) d).getBitmap();
-        if (b == null || b.isRecycled()) return;
-        int c = android.graphics.Bitmap.createScaledBitmap(b, 1, 1, true).getPixel(0, 0);
-        int top = mix(c, Ui.BG, 0.35f);
-        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{top, Ui.BG, Ui.BG}));
-    }
-
-    private static int mix(int c, int base, float amount) {
-        int r = Math.round(android.graphics.Color.red(c) * amount + android.graphics.Color.red(base) * (1 - amount));
-        int g = Math.round(android.graphics.Color.green(c) * amount + android.graphics.Color.green(base) * (1 - amount));
-        int b = Math.round(android.graphics.Color.blue(c) * amount + android.graphics.Color.blue(base) * (1 - amount));
-        return 0xFF000000 | (r << 16) | (g << 8) | b;
-    }
-
-    private void openHero(boolean play) {
-        if (heroItem == null) return;
+    private void openShown(boolean play) {
+        MetaItem m = shownItem != null ? shownItem : spotlightItem;
+        if (m == null) return;
         long now = android.os.SystemClock.uptimeMillis();
         if (now - lastOpen < 1000) return;
         lastOpen = now;
-        MetaItem m = heroItem;
         startActivity(new Intent(this, DetailActivity.class)
             .putExtra("type", m.type).putExtra("id", m.id).putExtra("name", m.name)
             .putExtra("poster", m.poster).putExtra("background", m.background).putExtra("play", play));
     }
 
-    /** Hero on screen (rows pushed down under it) or rows at the top (hero slid away). */
-    private void setHeroMode(boolean on) {
-        if (heroMode == on) return;
-        heroMode = on;
-        // Once slid away, the hero is hidden so the TV doesn't keep drawing it.
-        if (on && heroItem != null) hero.setVisibility(View.VISIBLE);
-        if (rows != null) rows.setCurrent(rowsList, on ? -1 : currentRow);
-        if (on) ((LinearLayoutManager) rowsList.getLayoutManager()).scrollToPositionWithOffset(0, rowTop);
-        // The row changes above cost the TV a slow frame or two. The slide starts after them, two frames
-        // later, so it doesn't begin with a jump.
-        rowsList.postOnAnimation(() -> rowsList.postOnAnimation(this::slideHero));
-    }
-
-    private void slideHero() {
-        boolean on = heroMode;
-        hero.animate().translationY(on ? 0 : -Ui.dp(this, 70 + HERO_H)).alpha(on ? 1f : 0f).setDuration(220)
-            .withEndAction(() -> { if (!heroMode) hero.setVisibility(View.INVISIBLE); }).start();
-        rowsList.animate().translationY(on ? rowsShift : 0).setDuration(220).start();
-    }
-
-    private void focusHero() {
-        if (heroItem == null) { focusRow(currentRow); return; }      // no featured title (the hero is GONE)
-        setHeroMode(true);
-        heroPlay.requestFocus();
-    }
-
-    /** Down from the top bar (or OK on Home): back to where the user was. */
     private void focusContent() {
-        if (heroMode) focusHero(); else focusRow(currentRow);
+        if (spotlightOn && (shownItem != null || spotlightItem != null)) {
+            if (rows != null) rows.setCurrent(rowsList, -1);
+            heroPlay.requestFocus();
+        } else {
+            focusRow(currentRow);
+        }
     }
 
     // ---- Loading ------------------------------------------------------------------------
 
-    private Future<?> loading;
-    private View skeleton;
-
     private void load() {
-        retry.setVisibility(View.GONE);
-        message.setVisibility(View.GONE);
+        errorBox.setVisibility(View.GONE);
         Skeleton.show(skeleton, true);
+        Sync.pull(true, this::settingsChanged);
         if (loading != null) loading.cancel(true);
         loading = App.io().submit(() -> {
             Api api = Store.api();
+            Store.readAddons();
             try {
                 Future<List<LibraryItem>> lib = App.io().submit(api::library);
-                List<Addon> addons = api.addons();
-                Store.addons = addons;
+                List<Addon> addons = Store.loadAddons(api);
                 List<HomeRows.Row> list = new ArrayList<>();
                 List<HomeRows.Row> catalogs = HomeRows.load(api, addons);
+                Store.homeRows = catalogs;
                 List<LibraryItem> library;
                 try { library = lib.get(); } catch (Exception e) { library = new ArrayList<>(); }
                 Store.library = library;
+                App.main(() -> { if (Store.onLibrary != null) Store.onLibrary.run(); });
                 HomeRows.Row cw = continueRow(library);
                 if (cw != null) list.add(cw);
                 list.addAll(catalogs);
                 App.main(() -> show(list));
             } catch (Exception e) {
-                App.main(() -> failed());
+                App.main(this::failed);
             }
         });
     }
-
-    private static final String CONTINUE = "Continue watching";
 
     private static HomeRows.Row continueRow(List<LibraryItem> library) {
         List<LibraryItem> items = ContinueWatching.from(library, 20);
         if (items.isEmpty()) return null;
         List<MetaItem> metas = new ArrayList<>();
         List<Float> progress = new ArrayList<>();
+        List<String> subtitles = new ArrayList<>();
+        List<String> thumbs = new ArrayList<>();
         for (LibraryItem i : items) {
+            MetaItem cached = MetaCache.cached(i.type, i.id);
             metas.add(ContinueWatching.asMeta(i));
             progress.add(i.duration > 0 ? (float) (i.timeOffset / i.duration) : 0f);
+            subtitles.add(ContinueWatching.subtitle(i));
+            thumbs.add(ContinueWatching.cardImage(i, cached));
         }
-        return new HomeRows.Row(CONTINUE, metas, progress);
+        return new HomeRows.Row(CONTINUE, metas, progress, subtitles, thumbs, true);
+    }
+
+    private static HomeRows.Row renamedRow(HomeRows.Row r, java.util.Map<String, String> names) {
+        String display = RowPrefs.displayName(r.title, names);
+        if (display.equals(r.title)) return r;
+        return new HomeRows.Row(display, r.items, r.progress, r.subtitles, r.thumbs, r.landscape);
     }
 
     private void failed() {
         Skeleton.show(skeleton, false);
-        message.setVisibility(View.VISIBLE);
+        errorBox.setVisibility(View.VISIBLE);
+        errorIcon.setVisibility(View.VISIBLE);
         message.setText("Couldn't load your Stremio addons.\nCheck the TV's internet connection.");
         retry.setVisibility(View.VISIBLE);
+        boolean hasOffline = !Downloads.get().finished().isEmpty() || !LocalFiles.last.isEmpty();
+        openDownloads.setVisibility(hasOffline ? View.VISIBLE : View.GONE);
         retry.requestFocus();
     }
-
-    /** Every row, hidden ones included; what's shown follows Edit home rows. */
-    private List<HomeRows.Row> allRows = new ArrayList<>();
-    private String shownPrefs = "";
 
     private void show(List<HomeRows.Row> list) {
         Skeleton.show(skeleton, false);
@@ -330,38 +441,72 @@ public final class HomeActivity extends Activity implements PosterAdapter.Listen
         List<String> titles = new ArrayList<>();
         for (HomeRows.Row r : list) titles.add(r.title);
         Store.homeTitles = titles;
-        RowPrefs prefs = io.github.iamalisufyan.stremioplus.tvnative.data.Features.on("homeRows") ? RowsEditActivity.load() : RowPrefs.parse("{}");
+        RowPrefs prefs = Features.on("homeRows") ? RowsEditActivity.load() : RowPrefs.parse("{}");
+        java.util.Map<String, String> customNames = Features.on("homeRows") ? RowsEditActivity.loadNames() : java.util.Collections.emptyMap();
         shownPrefs = prefs.toJson();
-        List<HomeRows.Row> visible = new ArrayList<>();
-        for (int i : prefs.visible(titles)) visible.add(list.get(i));
-        if (visible.isEmpty()) {
-            message.setText(list.isEmpty() ? "Your addons have no catalogs to show." : "All rows are hidden. Show some in Settings › Edit home rows.");
-            message.setVisibility(View.VISIBLE);
+        visibleRows = new ArrayList<>();
+        for (int i : prefs.visible(titles)) visibleRows.add(renamedRow(list.get(i), customNames));
+        if (visibleRows.isEmpty()) {
+            pillsBar.setVisibility(View.GONE);
+            hero.setVisibility(View.GONE);
+            errorBox.setVisibility(View.VISIBLE);
+            errorIcon.setVisibility(View.GONE);
+            retry.setVisibility(View.GONE);
+            openDownloads.setVisibility(View.GONE);
+            message.setText(list.isEmpty() ? "Your addons have no catalogs to show."
+                : "All rows are hidden. Show some in Settings › Edit home rows.");
             rows = null;
             rowsList.setAdapter(null);
             return;
         }
-        list = visible;
+        pillsBar.setVisibility(View.VISIBLE);
         List<MetaItem> needInfo = new ArrayList<>();
-        for (HomeRows.Row r : visible) if (r.title.equals(CONTINUE)) needInfo.addAll(r.items);
+        String continueName = RowPrefs.displayName(CONTINUE, customNames);
+        for (HomeRows.Row r : visibleRows) if (r.title.equals(continueName)) needInfo.addAll(r.items);
         InfoLookup.missing(needInfo, 30, () -> RowsAdapter.refreshBadges(rowsList));
-        message.setVisibility(View.GONE);
-        rows = new RowsAdapter(list, this);
-        rowsList.setAdapter(rows);
-        currentRow = 0;
-        fillHero(visible);
-        heroMode = heroItem == null;    // the opposite, so setHeroMode applies (no hero: rows move up to the top)
-        setHeroMode(heroItem != null);
-        if (heroItem == null) rowsList.setTranslationY(0);
-        if (heroItem != null) heroPlay.requestFocus(); else focusRow(0);
+        applyTypeFilter();
+        if (spotlightOn && spotlightItem != null) heroPlay.requestFocus();
+        else focusRow(0);
     }
 
-    /** Back from a title or the player: Continue watching may have changed. */
+    private void applyTypeFilter() {
+        List<HomeRows.Row> filtered = HomeRows.filterByType(visibleRows, typeFilter);
+        if (filtered.isEmpty()) {
+            errorBox.setVisibility(View.VISIBLE);
+            errorIcon.setVisibility(View.GONE);
+            retry.setVisibility(View.GONE);
+            openDownloads.setVisibility(View.GONE);
+            message.setText("No titles match this filter.");
+            if (rows != null) rows.setRows(filtered);
+            return;
+        }
+        errorBox.setVisibility(View.GONE);
+        Set<String> watched = watchedIds();
+        if (rows == null) {
+            rows = new RowsAdapter(filtered, this);
+            rows.setWatchedIds(watched);
+            rowsList.setAdapter(rows);
+        } else {
+            rows.setWatchedIds(watched);
+            rows.setRows(filtered);
+        }
+        currentRow = Math.min(currentRow, Math.max(0, filtered.size() - 1));
+        pickSpotlight(filtered);
+    }
+
+    private static Set<String> watchedIds() {
+        Set<String> s = new HashSet<>();
+        for (LibraryItem i : Store.library) if (i.watched) s.add(i.id);
+        return s;
+    }
+
+    private void settingsChanged() { if (hasWindowFocus()) recreate(); }
+
     @Override protected void onRestart() {
         super.onRestart();
-        // A Settings switch or the theme changed while away: draw Home again with it.
         if (madeAt != Features.generation) { recreate(); return; }
         if (allRows.isEmpty()) return;
+        Sync.pull(false, this::settingsChanged);
         App.io().execute(() -> {
             try {
                 List<LibraryItem> library = Store.api().library();
@@ -372,82 +517,62 @@ public final class HomeActivity extends Activity implements PosterAdapter.Listen
         });
     }
 
+    private void afterCardAction() {
+        RowsAdapter.refreshWatched(rowsList, watchedIds());
+        updateContinueRow(continueRow(Store.library));
+    }
+
     private void updateContinueRow(HomeRows.Row cw) {
         boolean had = !allRows.isEmpty() && allRows.get(0).title.equals(CONTINUE);
         List<HomeRows.Row> all = new ArrayList<>(allRows);
         if (had) all.remove(0);
         if (cw != null) all.add(0, cw);
-        // The row appeared or went away, or the rows were edited in Settings: rebuild Home's rows.
         if (rows == null || had != (cw != null) || !RowsEditActivity.load().toJson().equals(shownPrefs)) { show(all); return; }
         allRows = all;
-        int k = -1;
-        for (int i = 0; i < rows.getItemCount(); i++) if (rows.row(i).title.equals(CONTINUE)) k = i;
-        if (k < 0 || cw == null) return;                          // Continue watching is hidden
-        final int r = k;
-        boolean focused = currentRow == r && rowsList.hasFocus();
-        int was = rows.remembered[r];
-        String focusedId = was < rows.row(r).items.size() ? rows.row(r).items.get(was).id : null;
-        int now = focusedId == null ? -1 : cw.indexOf(focusedId);
-        rows.remembered[r] = Math.max(0, focused ? now : 0);
-        rows.setRow(r, cw);
-        RecyclerView.ViewHolder h = rowsList.findViewHolderForAdapterPosition(r);
-        if (!(h instanceof RowsAdapter.Holder)) return;
-        RecyclerView list = ((RowsAdapter.Holder) h).list;
-        if (list.getAdapter() instanceof PosterAdapter) ((PosterAdapter) list.getAdapter()).setData(cw);
-        if (!focused) return;
-        int target = rows.remembered[r];
-        list.scrollToPosition(target);
-        list.post(() -> {
-            RecyclerView.ViewHolder p = list.findViewHolderForAdapterPosition(target);
-            if (p != null) p.itemView.requestFocus();
-        });
+        RowPrefs prefs = Features.on("homeRows") ? RowsEditActivity.load() : RowPrefs.parse("{}");
+        java.util.Map<String, String> customNames = Features.on("homeRows") ? RowsEditActivity.loadNames() : java.util.Collections.emptyMap();
+        List<String> titles = new ArrayList<>();
+        for (HomeRows.Row r : allRows) titles.add(r.title);
+        visibleRows = new ArrayList<>();
+        for (int i : prefs.visible(titles)) visibleRows.add(renamedRow(allRows.get(i), customNames));
+        List<HomeRows.Row> filtered = HomeRows.filterByType(visibleRows, typeFilter);
+        boolean wasInRows = rowsList.hasFocus();
+        rows.setWatchedIds(watchedIds());
+        rows.setRows(filtered);
+        if (wasInRows && !filtered.isEmpty()) {
+            currentRow = Math.min(currentRow, filtered.size() - 1);
+            focusRow(currentRow);
+        }
     }
-
 
     // ---- Focus and the remote -------------------------------------------------------------
 
     @Override public void onFocus(int row, int position, MetaItem item) {
         currentRow = row;
-        setHeroMode(false);
-        if (rows != null) rows.setCurrent(rowsList, row);
-        if (rows != null) rows.remembered[row] = position;
+        if (rows != null) {
+            rows.setCurrent(rowsList, row);
+            rows.remember(row, position);
+        }
         LinearLayoutManager lm = (LinearLayoutManager) rowsList.getLayoutManager();
         View rv = lm.findViewByPosition(row);
-        if (rv == null || rv.getTop() != rowTop) lm.scrollToPositionWithOffset(row, rowTop);
-        pendingBillboard = item;
-        App.cancel(showBillboard);
-        App.mainDelayed(showBillboard, BILLBOARD_DELAY);
-    }
-
-    private void showBillboard() {
-        final MetaItem m = pendingBillboard;
-        if (m == null) return;
-        // Library titles (Continue watching) carry only a name and poster: fetch the rest once.
-        MetaItem show = m;
-        if (m.description == null) {
-            MetaItem full = MetaCache.cached(m.type, m.id);
-            if (full != null) show = full;
-            else App.io().execute(() -> {
-                MetaItem got = MetaCache.get(m.type, m.id);
-                if (got != null) App.main(() -> { if (pendingBillboard == m) { pendingBillboard = got; showBillboard(); } });
-            });
-        }
-        fillBillboard(show);
-    }
-
-    /** The focused title's details, under its row. */
-    private void fillBillboard(MetaItem m) {
-        if (rows == null) return;
-        rows.setDetails(rowsList, Ui.metaLine(m.releaseInfo, m.runtime, m.genreLine(), Ratings.of(m)), m.description);
+        if (rv == null || rv.getTop() != 0) lm.scrollToPositionWithOffset(row, 0);
+        pendingAmbient = item;
+        App.cancel(showAmbient);
+        if (!rowsScrolling) App.mainDelayed(showAmbient, AMBIENT_DELAY);
     }
 
     @Override public void onOpen(int row, int position, MetaItem item) {
         long now = android.os.SystemClock.uptimeMillis();
-        if (now - lastOpen < 1000) return;            // a double OK must not open the page twice
+        if (now - lastOpen < 1000) return;
         lastOpen = now;
         startActivity(new Intent(this, DetailActivity.class)
             .putExtra("type", item.type).putExtra("id", item.id).putExtra("name", item.name)
             .putExtra("poster", item.poster).putExtra("background", item.background));
+    }
+
+    @Override public boolean onLongPress(int row, int position, MetaItem item) {
+        Choice.cardActions(this, item, this::afterCardAction);
+        return true;
     }
 
     private void focusRow(int row) {
@@ -455,15 +580,16 @@ public final class HomeActivity extends Activity implements PosterAdapter.Listen
         int r = Math.max(0, Math.min(row, rows.getItemCount() - 1));
         currentRow = r;
         LinearLayoutManager lm = (LinearLayoutManager) rowsList.getLayoutManager();
-        lm.scrollToPositionWithOffset(r, rowTop);
+        lm.scrollToPositionWithOffset(r, 0);
         rowsList.post(() -> focusPoster(r, 0));
     }
 
     private void focusPoster(int row, int attempt) {
+        if (rows == null || row < 0 || row >= rows.getItemCount()) return;
         RecyclerView.ViewHolder h = rowsList.findViewHolderForAdapterPosition(row);
         if (!(h instanceof RowsAdapter.Holder)) { if (attempt < 5) rowsList.post(() -> focusPoster(row, attempt + 1)); return; }
         RecyclerView list = ((RowsAdapter.Holder) h).list;
-        int pos = rows.remembered[row];
+        int pos = rows.remembered(row);
         RecyclerView.ViewHolder p = list.findViewHolderForAdapterPosition(pos);
         if (p == null) {
             ((LinearLayoutManager) list.getLayoutManager()).scrollToPositionWithOffset(pos, 0);
@@ -479,40 +605,72 @@ public final class HomeActivity extends Activity implements PosterAdapter.Listen
         return f != null && f.getParent() == rowsList ? rowsList.getChildAdapterPosition(f) : -1;
     }
 
+    private View activePill() {
+        return "movie".equals(typeFilter) ? pillMovies : "series".equals(typeFilter) ? pillSeries : pillAll;
+    }
+
+    private void leaveRows(View target) {
+        if (rows != null) rows.setCurrent(rowsList, -1);
+        target.requestFocus();
+    }
+
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
-        if (e.getAction() != KeyEvent.ACTION_DOWN || rows == null) return super.dispatchKeyEvent(e);
-        int row = focusedRow() >= 0 ? currentRow : -1;
+        if (e.getAction() != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(e);
+        if (e.getRepeatCount() > 0) App.cancel(showAmbient);
         View f = getCurrentFocus();
         boolean inBar = bar.contains(f);
+        boolean inPills = f != null && f.getParent() == pillsBar;
         boolean inHero = f == heroPlay || f == heroInfo;
+        boolean hasRows = rows != null && rows.getItemCount() > 0;
+        int row = hasRows && focusedRow() >= 0 ? currentRow : -1;
+
         switch (e.getKeyCode()) {
             case KeyEvent.KEYCODE_DPAD_DOWN:
-                if (inBar) { focusContent(); return true; }
-                if (inHero) { focusRow(0); return true; }
+                if (inBar) {
+                    if (spotlightOn && hero.getVisibility() == View.VISIBLE) { heroPlay.requestFocus(); return true; }
+                    if (pillsBar.getVisibility() == View.VISIBLE) { activePill().requestFocus(); return true; }
+                    if (hasRows) { focusRow(currentRow); return true; }
+                    return true;
+                }
+                if (inPills) {
+                    if (spotlightOn && hero.getVisibility() == View.VISIBLE) { heroPlay.requestFocus(); return true; }
+                    if (hasRows) { focusRow(0); return true; }
+                    return true;
+                }
+                if (inHero) { if (hasRows) focusRow(0); return true; }
                 if (row >= 0) { if (row < rows.getItemCount() - 1) focusRow(row + 1); return true; }
                 break;
             case KeyEvent.KEYCODE_DPAD_UP:
                 if (row > 0) { focusRow(row - 1); return true; }
-                if (row == 0) { if (heroItem != null) focusHero(); else bar.currentItem().requestFocus(); return true; }
-                if (inHero) { bar.currentItem().requestFocus(); return true; }
+                if (row == 0) {
+                    if (spotlightOn && hero.getVisibility() == View.VISIBLE) { leaveRows(heroPlay); return true; }
+                    if (pillsBar.getVisibility() == View.VISIBLE) { leaveRows(activePill()); return true; }
+                    leaveRows(bar.currentItem());
+                    return true;
+                }
+                if (inHero) {
+                    if (pillsBar.getVisibility() == View.VISIBLE) activePill().requestFocus();
+                    else bar.currentItem().requestFocus();
+                    return true;
+                }
+                if (inPills) { bar.currentItem().requestFocus(); return true; }
                 if (inBar) return true;
                 break;
             case KeyEvent.KEYCODE_DPAD_LEFT:
             case KeyEvent.KEYCODE_DPAD_RIGHT:
                 if (row >= 0) {
-                    int pos = rows.remembered[row];
+                    int pos = rows.remembered(row);
                     int count = rows.row(row).items.size();
                     if (e.getKeyCode() == KeyEvent.KEYCODE_DPAD_LEFT && pos == 0) return true;
                     if (e.getKeyCode() == KeyEvent.KEYCODE_DPAD_RIGHT && pos >= count - 1) return true;
-                    // Straight to the neighbour card: Android's own focus search walks every card on the page.
-                    rows.remembered[row] = pos + (e.getKeyCode() == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1);
+                    rows.remember(row, pos + (e.getKeyCode() == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1));
                     focusPoster(row, 0);
                     return true;
                 }
                 break;
             case KeyEvent.KEYCODE_BACK:
-                if (row >= 0) { if (heroItem != null) focusHero(); else bar.currentItem().requestFocus(); return true; }
-                if (inHero) { bar.currentItem().requestFocus(); return true; }
+                if (row >= 0) { leaveRows(bar.currentItem()); return true; }
+                if (inHero || inPills) { bar.currentItem().requestFocus(); return true; }
                 if (inBar) { askExit(); return true; }
                 break;
         }
@@ -520,10 +678,13 @@ public final class HomeActivity extends Activity implements PosterAdapter.Listen
     }
 
     private void askExit() {
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setMessage("Exit Stremio Plus Lite?")
-            .setPositiveButton("Exit", (d, w) -> finish())
-            .setNegativeButton("Cancel", null)
-            .show();
+        Choice.confirm(this, "Exit Stremio Plus Lite?", "You can come back any time.",
+            "Cancel", "Exit", R.drawable.ic_log_out, this::finish);
+    }
+
+    @Override protected void onDestroy() {
+        App.cancel(showAmbient);
+        if (loading != null) loading.cancel(true);
+        super.onDestroy();
     }
 }

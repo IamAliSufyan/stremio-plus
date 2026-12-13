@@ -4,7 +4,10 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /** Which Home rows show and in what order, by row title, as the mod keeps them ({order, hidden}). */
 public final class RowPrefs {
@@ -37,6 +40,54 @@ public final class RowPrefs {
     public void toggle(String title) { if (!hidden.remove(title)) hidden.add(title); }
 
     public void reset() { order.clear(); hidden.clear(); }
+
+    /** Minimal Home: keeps continueTitle (if present) and the first two other rows in current order; hides the rest. */
+    public void minimal(List<String> titles, String continueTitle) {
+        List<String> now = all(titles);
+        hidden.clear();
+        int kept = 0;
+        for (String t : now) {
+            if (continueTitle != null && continueTitle.equals(t)) continue;
+            if (kept < 2) { kept++; continue; }
+            hidden.add(t);
+        }
+    }
+
+    /** Custom display name if one was set locally, otherwise the original title. */
+    public static String displayName(String original, Map<String, String> customNames) {
+        if (original == null) return "";
+        if (customNames == null) return original;
+        String custom = customNames.get(original);
+        return custom != null && !custom.trim().isEmpty() ? custom.trim() : original;
+    }
+
+    public static Map<String, String> parseNames(String json) {
+        Map<String, String> out = new LinkedHashMap<>();
+        if (json == null || json.isEmpty()) return out;
+        try {
+            JSONObject o = new JSONObject(json);
+            for (Iterator<String> it = o.keys(); it.hasNext(); ) {
+                String k = it.next();
+                String v = o.optString(k, "").trim();
+                if (!v.isEmpty()) out.put(k, v);
+            }
+        } catch (Exception ignored) { }
+        return out;
+    }
+
+    public static String namesToJson(Map<String, String> names) {
+        JSONObject o = new JSONObject();
+        if (names != null) {
+            try {
+                for (Map.Entry<String, String> e : names.entrySet()) {
+                    if (e.getKey() != null && e.getValue() != null && !e.getValue().trim().isEmpty()) {
+                        o.put(e.getKey(), e.getValue().trim());
+                    }
+                }
+            } catch (Exception ignored) { }
+        }
+        return o.toString();
+    }
 
     public String toJson() {
         try { return new JSONObject().put("order", new JSONArray(order)).put("hidden", new JSONArray(hidden)).toString(); }

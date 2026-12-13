@@ -21,13 +21,16 @@ import java.util.concurrent.Executors;
  */
 public final class Images {
     private Images() {}
+    /** Decoding: only two at a time, the TV has few slow cores. */
     private static final ExecutorService POOL = Executors.newFixedThreadPool(2);
+    /** Downloads mostly wait on the network, so more of them run at once and never hold up pictures already on disk. */
+    private static final ExecutorService NET = Executors.newFixedThreadPool(6);
     /** The big picture and logo at the top of a screen: their own thread, so a row of cards can't hold them up. */
     private static final ExecutorService FIRST = Executors.newSingleThreadExecutor();
     private static final LruCache<String, Bitmap> MEMORY = new LruCache<String, Bitmap>(12 * 1024 * 1024) {
         @Override protected int sizeOf(String key, Bitmap b) { return b.getByteCount(); }
     };
-    /** Pictures that didn't load this session (a title without a logo, say): not asked for again. */
+    /** Pictures the server doesn't have (a title without a logo, say): not asked for again this session. */
     private static final java.util.Set<String> FAILED = java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
     private static final long DISK_MAX = 30L * 1024 * 1024;
 
@@ -45,33 +48,91 @@ public final class Images {
     /** first: the picture the screen is about (the hero's), loaded ahead of the cards. */
     public static void load(ImageView view, String url, int targetWidth, Done done, boolean first) {
         if (url == null || FAILED.contains(url)) { view.setTag(null); view.setImageDrawable(null); if (done != null) done.done(false); return; }
-        String key = url + "@" + targetWidth;
+        int width = io.github.iamalisufyan.stremioplus.tvnative.Store.highResOn() ? targetWidth : Math.max(120, Math.min(targetWidth, 420));
+        String key = url + "@" + width;
+        if (key.equals(view.getTag()) && view.getDrawable() != null) { if (done != null) done.done(true); return; }
         view.setTag(key);
         Bitmap cached = MEMORY.get(key);
         if (cached != null) { view.setImageBitmap(cached); if (done != null) done.done(true); return; }
         view.setImageDrawable(null);
         (first ? FIRST : POOL).execute(() -> {
             if (!key.equals(view.getTag())) return;            // scrolled away before its turn
-            Bitmap b = fetch(url, targetWidth);
-            if (b != null) MEMORY.put(key, b); else FAILED.add(url);
-            App.main(() -> {
+            File f = file(url);
+            if (first || f.exists()) { show(view, key, url, f, width, done); return; }
+            NET.execute(() -> {
                 if (!key.equals(view.getTag())) return;
-                if (b != null) view.setImageBitmap(b);
-                if (done != null) done.done(b != null);
+                get(url, f);
+                POOL.execute(() -> { if (key.equals(view.getTag())) show(view, key, url, f, width, done); });
             });
         });
     }
 
-    private static Bitmap fetch(String url, int targetWidth) {
-        try {
-            File dir = new File(App.get().getCacheDir(), "img");
-            if (!dir.exists() && !dir.mkdirs()) return null;
-            File f = new File(dir, Integer.toHexString(url.hashCode()) + "_" + url.length());
-            if (!f.exists()) {
+    /** Picture disk cache size in bytes; call off the main thread. */
+    public static long cacheSizeBytes() {
+        File dir = new File(App.get().getCacheDir(), "img");
+        File[] files = dir.listFiles();
+        if (files == null) return 0;
+        long total = 0;
+        for (File f : files) if (f.isFile()) total += f.length();
+        return total;
+    }
+
+    /** Clears only the picture memory and disk caches; never touches sign-in, settings or downloads. */
+    public static void clearCache() {
+        MEMORY.evictAll();
+        FAILED.clear();
+        File dir = new File(App.get().getCacheDir(), "img");
+        File[] files = dir.listFiles();
+        if (files != null) for (File f : files) if (f.isFile()) //noinspection ResultOfMethodCallIgnored
+            f.delete();
+    }
+
+    /** Decodes f (downloading it first if it isn't there) and puts it in view, if the view still wants it. */
+    private static void show(ImageView view, String key, String url, File f, int targetWidth, Done done) {
+        Bitmap b = get(url, f) ? decode(url, f, targetWidth) : null;
+        if (b != null) MEMORY.put(key, b);
+        App.main(() -> {
+            if (!key.equals(view.getTag())) return;
+            if (b != null) view.setImageBitmap(b);
+            if (done != null) done.done(b != null);
+        });
+    }
+
+    private static File file(String url) {
+        return new File(new File(App.get().getCacheDir(), "img"), Integer.toHexString(url.hashCode()) + "_" + url.length());
+    }
+
+    /** One lock per few pictures: the same picture asked for by two views is downloaded once. */
+    private static final Object[] LOCKS = new Object[32];
+    static { for (int i = 0; i < LOCKS.length; i++) LOCKS[i] = new Object(); }
+
+    /** Makes sure the picture is on disk. A dropped connection can be tried again later; a missing picture can't. */
+    private static boolean get(String url, File f) {
+        if (f.exists()) return true;
+        if (FAILED.contains(url)) return false;
+        synchronized (LOCKS[(url.hashCode() & 0x7fffffff) % LOCKS.length]) {
+            if (f.exists()) return true;
+            try {
+                File dir = f.getParentFile();
+                if (!dir.exists() && !dir.mkdirs() && !dir.exists()) return false;
                 download(url, f);
                 shrink(f);
                 trim(dir);
+                return true;
+            } catch (Missing e) {
+                FAILED.add(url);
+            } catch (Exception | OutOfMemoryError e) {
+                android.util.Log.w("LiteImages", "Couldn't download " + url, e);
             }
+            return f.exists();
+        }
+    }
+
+    /** The server answered that it has no such picture. */
+    private static final class Missing extends Exception { Missing(int code) { super("HTTP " + code); } }
+
+    private static Bitmap decode(String url, File f, int targetWidth) {
+        try {
             BitmapFactory.Options o = new BitmapFactory.Options();
             o.inJustDecodeBounds = true;
             BitmapFactory.decodeFile(f.getPath(), o);
@@ -86,6 +147,7 @@ public final class Images {
                 if (s != b) b.recycle();
                 b = s;
             }
+            if (b == null && f.exists()) FAILED.add(url);                  // not a picture Android can read
             return b;
         } catch (Exception | OutOfMemoryError e) {
             android.util.Log.w("LiteImages", "Couldn't load " + url, e);
@@ -99,7 +161,12 @@ public final class Images {
         c.setReadTimeout(15000);
         c.setInstanceFollowRedirects(true);
         File tmp = new File(to.getPath() + ".part");
-        if (c.getResponseCode() >= 300) { c.disconnect(); throw new Exception("HTTP " + c.getResponseCode()); }
+        int code = c.getResponseCode();
+        if (code >= 300) {
+            c.disconnect();
+            if (code < 500 && code != 429 && code != 408) throw new Missing(code);
+            throw new Exception("HTTP " + code);
+        }
         try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(tmp)) {
             byte[] buf = new byte[16384];
             for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);

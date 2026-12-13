@@ -11,7 +11,17 @@ public class AccountTest {
         assertEquals("ABCD", c.code);
         assertEquals("link.stremio.com/ABCD", c.link);
         assertEquals("https://link.stremio.com/qr/ABCD.png", c.qrUrl);
+        assertEquals(0, c.expiresAtMs);
         assertNull(Account.parseCreate(new JSONObject("{\"result\":{}}")));
+    }
+
+    @Test public void parsesRealExpiryWhenPresent() throws Exception {
+        Account.LinkCode iso = Account.parseCreate(new JSONObject(
+            "{\"result\":{\"code\":\"WXYZ\",\"link\":\"https://link.stremio.com/WXYZ\",\"expiresAt\":\"2026-12-14T12:00:00Z\"}}"), 0);
+        assertTrue(iso.expiresAtMs > 0);
+        Account.LinkCode ttl = Account.parseCreate(new JSONObject(
+            "{\"result\":{\"code\":\"WXYZ\",\"link\":\"https://link.stremio.com/WXYZ\",\"ttl\":300}}"), 1_000_000L);
+        assertEquals(1_300_000L, ttl.expiresAtMs);
     }
 
     @Test public void readReturnsKeyOnlyWhenPresent() throws Exception {

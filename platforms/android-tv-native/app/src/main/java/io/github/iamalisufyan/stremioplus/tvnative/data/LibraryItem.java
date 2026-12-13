@@ -7,7 +7,7 @@ import java.time.Instant;
 /** A title in the user's Stremio library (also titles only watched, kept as "temp"). */
 public final class LibraryItem {
     public final JSONObject raw;
-    public final String id, type, name, poster, videoId;
+    public final String id, type, name, poster, videoId, watchedBits;
     public final boolean removed, temp;
     /** Watched at least once, or marked watched: Stremio's tick on the poster. */
     public final boolean watched;
@@ -15,10 +15,11 @@ public final class LibraryItem {
     /** Milliseconds, as Stremio stores them. */
     public final double timeOffset, duration;
 
-    private LibraryItem(JSONObject raw, String id, String type, String name, String poster, String videoId,
+    private LibraryItem(JSONObject raw, String id, String type, String name, String poster, String videoId, String watchedBits,
                         boolean removed, boolean temp, long mtime, double timeOffset, double duration, boolean watched) {
         this.watched = watched;
         this.raw = raw; this.id = id; this.type = type; this.name = name; this.poster = poster; this.videoId = videoId;
+        this.watchedBits = watchedBits;
         this.removed = removed; this.temp = temp; this.mtime = mtime; this.timeOffset = timeOffset; this.duration = duration;
     }
 
@@ -26,7 +27,7 @@ public final class LibraryItem {
         JSONObject s = o.optJSONObject("state");
         if (s == null) s = new JSONObject();
         return new LibraryItem(o, o.optString("_id"), o.optString("type"), o.optString("name"), MetaItem.str(o, "poster"),
-            MetaItem.str(s, "video_id"), o.optBoolean("removed"), o.optBoolean("temp"), time(o.opt("_mtime")),
+            MetaItem.str(s, "video_id"), MetaItem.str(s, "watched"), o.optBoolean("removed"), o.optBoolean("temp"), time(o.opt("_mtime")),
             s.optDouble("timeOffset", 0), s.optDouble("duration", 0),
             s.optInt("timesWatched", 0) > 0 || s.optInt("flaggedWatched", 0) > 0);
     }

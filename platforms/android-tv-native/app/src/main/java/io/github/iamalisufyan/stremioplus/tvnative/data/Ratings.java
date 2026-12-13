@@ -15,7 +15,7 @@ public final class Ratings {
         return r > 0 ? String.format(Locale.US, "★ %.1f", r) : null;
     }
 
-    static String label(String rating) {
+    public static String label(String rating) {
         double v = TitleInfo.number(rating);
         return v > 0 ? String.format(Locale.US, "★ %.1f", v) : null;
     }

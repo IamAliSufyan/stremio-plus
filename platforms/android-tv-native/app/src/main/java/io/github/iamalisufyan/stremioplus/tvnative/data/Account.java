@@ -19,12 +19,21 @@ public final class Account {
 
     public static final class LinkCode {
         public final String code, link, qrUrl;
-        LinkCode(String code, String link, String qrUrl) { this.code = code; this.link = link; this.qrUrl = qrUrl; }
+        /** Real epoch ms when the code expires, or 0 if the link service did not send an expiry. */
+        public final long expiresAtMs;
+        LinkCode(String code, String link, String qrUrl, long expiresAtMs) {
+            this.code = code; this.link = link; this.qrUrl = qrUrl; this.expiresAtMs = expiresAtMs;
+        }
     }
+
+    /** Signed-in email kept in memory only for Settings display; never persisted or logged. */
+    private static volatile String cachedEmail;
 
     public static String authKey() { return App.prefs().getString(KEY, null); }
     public static void save(String key) { App.prefs().edit().putString(KEY, key).apply(); }
-    public static void signOut() { App.prefs().edit().remove(KEY).apply(); }
+    public static void signOut() { cachedEmail = null; App.prefs().edit().remove(KEY).apply(); }
+    public static String cachedEmail() { return cachedEmail; }
+    public static void setCachedEmail(String email) { cachedEmail = email; }
 
     public static LinkCode newCode() throws IOException {
         LinkCode c = parseCreate(Http.getJson(LINK_API + "create?type=Create", 10000));
@@ -38,11 +47,35 @@ public final class Account {
     }
 
     static LinkCode parseCreate(JSONObject res) {
+        return parseCreate(res, System.currentTimeMillis());
+    }
+
+    static LinkCode parseCreate(JSONObject res, long nowMs) {
         JSONObject r = res.optJSONObject("result");
         if (r == null) return null;
         String code = MetaItem.str(r, "code"), link = MetaItem.str(r, "link");
         if (code == null || link == null) return null;
-        return new LinkCode(code, link.replaceFirst("^https?://", ""), MetaItem.str(r, "qrcode"));
+        return new LinkCode(code, link.replaceFirst("^https?://", ""), MetaItem.str(r, "qrcode"), parseExpiry(r, nowMs));
+    }
+
+    /** Parses a real expiry from the link service if one is present; returns 0 otherwise (never invents one). */
+    static long parseExpiry(JSONObject r, long nowMs) {
+        if (r == null) return 0;
+        for (String k : new String[]{"expiresAt", "expires", "validUntil"}) {
+            if (!r.has(k) || r.isNull(k)) continue;
+            Object v = r.opt(k);
+            if (v instanceof Number) {
+                long n = ((Number) v).longValue();
+                if (n <= 0) continue;
+                return n < 1_000_000_000_000L ? n * 1000L : n;
+            }
+            if (v instanceof String) {
+                try { return java.time.Instant.parse((String) v).toEpochMilli(); } catch (Exception ignored) { }
+            }
+        }
+        long ttl = r.optLong("ttl", 0);
+        if (ttl > 0) return nowMs + (ttl < 86400 ? ttl * 1000L : ttl);
+        return 0;
     }
 
     static String parseRead(JSONObject res) {

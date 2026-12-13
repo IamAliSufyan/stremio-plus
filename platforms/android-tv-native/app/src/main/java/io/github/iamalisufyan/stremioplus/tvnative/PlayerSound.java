@@ -15,11 +15,13 @@ import java.nio.ByteOrder;
 final class PlayerSound extends BaseAudioProcessor {
     private volatile SoundFx fx, next;
     private volatile int delayMs;
+    private volatile float speed = 1f;
     private volatile boolean night, voice;
     private short[] in = new short[0], out = new short[0];
 
     void setDelayMs(int ms) { delayMs = ms; SoundFx f = fx; if (f != null) f.setDelayMs(ms); }
     int delayMs() { return delayMs; }
+    void setSpeed(float s) { speed = s > 0.1f ? s : 1f; SoundFx f = fx; if (f != null) f.setSpeed(speed); }
     void setNight(boolean on) { night = on; SoundFx f = fx; if (f != null) f.night = on; }
     void setVoice(boolean on) { voice = on; SoundFx f = fx; if (f != null) f.voice = on; }
     /** False until sound has started, and for sound without a centre channel or sound the TV decodes itself. */
@@ -31,6 +33,7 @@ final class PlayerSound extends BaseAudioProcessor {
         SoundFx f = new SoundFx(format.sampleRate, format.channelCount);
         f.night = night;
         f.voice = voice;
+        f.setSpeed(speed);
         f.setDelayMs(delayMs);
         next = f;
         return format;

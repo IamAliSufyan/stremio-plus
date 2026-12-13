@@ -9,7 +9,11 @@ import io.github.iamalisufyan.stremioplus.tvnative.App;
 public final class Features {
     private Features() {}
 
-    public static boolean on(String name) { return App.prefs().getBoolean("feature." + name, true); }
+    public static boolean on(String name) { return on(name, !"instantPlay".equals(name)); }
+
+    public static boolean on(String name, boolean defaultOn) {
+        return App.prefs().getBoolean("feature." + name, defaultOn);
+    }
 
     /** Goes up on every change, so a page made before it (Home) knows to redraw. */
     public static int generation;

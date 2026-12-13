@@ -52,6 +52,21 @@ public class DownloadTest {
         assertEquals(100, e.total); assertEquals(40, e.downloaded); assertEquals("Lost", e.error);
     }
 
+    @Test public void carriesOnFromWhatIsSurelyWritten() {
+        assertEquals(1000, Download.have(1000, 1500));        // stopped after writing more than was noted
+        assertEquals(900, Download.have(1000, 900));          // the end never reached the drive
+        assertEquals(0, Download.have(1000, 0));              // the file is gone
+    }
+
+    @Test public void waitingForItsServer() throws Exception {
+        Download d = new Download("id1", "tt1", "movie", "tt1", "M", null, null, "http://127.0.0.1:11470/abc/0", null,
+            "http://127.0.0.1:11470/abc/create", new JSONObject());
+        assertEquals("http://127.0.0.1:11470/", d.server());
+        d.status = Download.WAITING;
+        assertFalse(d.active());                              // the app doesn't have to stay running for it
+        assertEquals(Download.WAITING, Download.fromJson(d.toJson()).status);
+    }
+
     @Test public void runningOnesComeBackQueued() throws Exception {
         // A download that was running when the app stopped starts again by itself.
         Download d = new Download("id1", "tt1", "movie", "tt1", "M", null, null, "http://x.test/a", null, null, null);

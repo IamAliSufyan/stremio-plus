@@ -16,7 +16,16 @@ android {
         versionName = "0.1.0"
     }
 
+    buildFeatures { buildConfig = true }
     buildTypes {
+        all { buildConfigField("String", "API", "\"https://api.strem.io/api/\"") }
+        // For testing without an account: its own app beside the real one, on tools/test_server.py (adb reverse tcp:11999).
+        create("mock") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".mock"
+            matchingFallbacks += "debug"
+            buildConfigField("String", "API", "\"http://127.0.0.1:11999/api/\"")
+        }
         getByName("release") {
             isMinifyEnabled = true
             isShrinkResources = true

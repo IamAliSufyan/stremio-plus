@@ -6,7 +6,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ICONS = ['play', 'plus', 'check', 'search', 'house', 'library', 'settings', 'user', 'hard-drive', 'server',
-  'globe', 'volume-1', 'log-out', 'rotate-ccw', 'info', 'star', 'tv', 'list-video', 'clapperboard', 'chevron-up', 'chevron-down', 'compass', 'list-filter', 'arrow-down-wide-narrow', 'eye-off', 'rows-3', 'download', 'pause', 'trash', 'fast-forward', 'captions', 'chevron-left', 'audio-lines'];
+  'globe', 'volume-1', 'log-out', 'rotate-ccw', 'info', 'star', 'tv', 'list-video', 'clapperboard', 'chevron-up', 'chevron-down', 'compass', 'list-filter', 'arrow-down-wide-narrow', 'eye', 'eye-off', 'rows-3', 'download', 'pause', 'trash', 'fast-forward', 'captions', 'chevron-left', 'audio-lines', 'calendar', 'mic', 'delete', 'space', 'x', 'wifi-off', 'arrow-right', 'palette', 'mail', 'zap', 'grip-vertical', 'chevron-right', 'triangle-alert'];
 
 const FILLED = ['play'];          // drawn solid, as Netflix's Play is
 const lucide = process.argv[2];

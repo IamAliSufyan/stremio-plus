@@ -13,18 +13,48 @@ import java.util.List;
 
 /** Stremio's account API and the addon protocol. Every call blocks: run it on App.io(). */
 public class Api {
-    static final String API = "https://api.strem.io/api/";
+    static final String API = io.github.iamalisufyan.stremioplus.tvnative.BuildConfig.API;
     static final int TIMEOUT = 15000;
     private final String authKey;
 
     public Api(String authKey) { this.authKey = authKey; }
 
-    public List<Addon> addons() throws IOException {
+    private void requireAuth() throws IOException {
+        if (authKey == null || authKey.isEmpty()) throw new IOException("Not signed in");
+    }
+
+    public static final class LoginResult {
+        public final String authKey, email;
+        public LoginResult(String authKey, String email) { this.authKey = authKey; this.email = email; }
+    }
+
+    /** Email/password sign-in through Stremio's own API (https in release). Password is never stored or logged. */
+    public static LoginResult login(String email, String password) throws IOException {
+        JSONObject body = obj("type", "Login", "email", email, "password", password, "facebook", false);
+        JSONObject r = result(Http.postJson(API + "login", body, TIMEOUT));
+        String key = MetaItem.str(r, "authKey");
+        if (key == null || key.isEmpty()) throw new IOException("Stremio: no auth key");
+        JSONObject user = r.optJSONObject("user");
+        return new LoginResult(key, user == null ? null : MetaItem.str(user, "email"));
+    }
+
+    /** Account email for display in Settings only (never logged). */
+    public String userEmail() throws IOException {
+        requireAuth();
+        JSONObject body = obj("type", "GetUser", "authKey", authKey);
+        JSONObject r = result(Http.postJson(API + "getUser", body, TIMEOUT));
+        return MetaItem.str(r, "email");
+    }
+
+    /** The account's addons as Stremio sends them, for Addon.parseCollection. */
+    public JSONObject addons() throws IOException {
+        requireAuth();
         JSONObject body = obj("type", "AddonCollectionGet", "authKey", authKey, "update", true);
-        return Addon.parseCollection(result(Http.postJson(API + "addonCollectionGet", body, TIMEOUT)));
+        return result(Http.postJson(API + "addonCollectionGet", body, TIMEOUT));
     }
 
     public List<LibraryItem> library() throws IOException {
+        requireAuth();
         JSONObject body = obj("authKey", authKey, "collection", "libraryItem", "ids", new JSONArray(), "all", true);
         JSONObject res = Http.postJson(API + "datastoreGet", body, TIMEOUT);
         JSONArray items = res.optJSONArray("result");
@@ -38,12 +68,14 @@ public class Api {
 
     /** One library item, read fresh before changing it (null when it isn't in the library). */
     public JSONObject libraryItem(String id) throws IOException {
+        requireAuth();
         JSONObject body = obj("authKey", authKey, "collection", "libraryItem", "ids", new JSONArray().put(id), "all", false);
         JSONArray items = Http.postJson(API + "datastoreGet", body, TIMEOUT).optJSONArray("result");
         return items == null || items.length() == 0 ? null : items.optJSONObject(0);
     }
 
     public void putLibraryItem(JSONObject item) throws IOException {
+        requireAuth();
         JSONObject body = obj("authKey", authKey, "collection", "libraryItem", "changes", new JSONArray().put(item));
         result(Http.postJson(API + "datastorePut", body, TIMEOUT));
     }

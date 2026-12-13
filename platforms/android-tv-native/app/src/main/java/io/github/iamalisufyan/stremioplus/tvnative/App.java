@@ -22,6 +22,7 @@ public final class App extends Application {
         super.onCreate();
         instance = this;
         io.github.iamalisufyan.stremioplus.tvnative.ui.Ui.applyTheme();
+        Sync.listen();
         // Ratings, genres and years seen before: read once at start, written when a screen goes away.
         java.io.File titles = new java.io.File(getFilesDir(), "titles.json");
         IO.execute(() -> {
@@ -40,7 +41,7 @@ public final class App extends Application {
                 });
             }
             @Override public void onActivityCreated(android.app.Activity a, android.os.Bundle b) { }
-            @Override public void onActivityStarted(android.app.Activity a) { }
+            @Override public void onActivityStarted(android.app.Activity a) { IO.execute(() -> Downloads.get().wake()); }
             @Override public void onActivityResumed(android.app.Activity a) { }
             @Override public void onActivityPaused(android.app.Activity a) { }
             @Override public void onActivitySaveInstanceState(android.app.Activity a, android.os.Bundle b) { }

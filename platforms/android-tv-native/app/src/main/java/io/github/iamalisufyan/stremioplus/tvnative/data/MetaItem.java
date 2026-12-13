@@ -11,6 +11,9 @@ public final class MetaItem {
     public final String id, type, name, poster, background, logo, description, releaseInfo, imdbRating, runtime;
     public final List<Video> videos = new ArrayList<>();
     public final List<String> genres = new ArrayList<>();
+    public final List<String> trailers = new ArrayList<>();
+    public final List<String> cast = new ArrayList<>();
+    public final List<String> director = new ArrayList<>();
     private static final String METAHUB = "https://images.metahub.space/";
 
     public MetaItem(String id, String type, String name, String poster, String background, String logo,
@@ -26,6 +29,20 @@ public final class MetaItem {
         JSONArray g = o.optJSONArray("genres");
         if (g == null) g = o.optJSONArray("genre");
         for (int i = 0; g != null && i < g.length(); i++) { String x = g.optString(i, "").trim(); if (!x.isEmpty()) m.genres.add(x); }
+        addStrings(o, "director", m.director);
+        addStrings(o, "cast", m.cast);
+        JSONArray tr = o.optJSONArray("trailers");
+        for (int i = 0; tr != null && i < tr.length(); i++) {
+            JSONObject x = tr.optJSONObject(i);
+            String yt = x == null ? null : str(x, "source");
+            if (yt != null && !m.trailers.contains(yt)) m.trailers.add(yt);
+        }
+        JSONArray ts = o.optJSONArray("trailerStreams");
+        for (int i = 0; ts != null && i < ts.length(); i++) {
+            JSONObject x = ts.optJSONObject(i);
+            String yt = x == null ? null : str(x, "ytId");
+            if (yt != null && !m.trailers.contains(yt)) m.trailers.add(yt);
+        }
         JSONArray v = o.optJSONArray("videos");
         for (int i = 0; v != null && i < v.length(); i++) {
             JSONObject x = v.optJSONObject(i);
@@ -36,6 +53,8 @@ public final class MetaItem {
                 str(x, "released"), str(x, "thumbnail"));
             video.overview = str(x, "overview");
             if (video.overview == null) video.overview = str(x, "description");
+            video.rating = str(x, "rating");
+            video.numbered = x.optInt("season", -1) >= 0 && x.optInt("episode", -1) >= 0;
             m.videos.add(video);
         }
         return m;
@@ -56,6 +75,35 @@ public final class MetaItem {
     /** Up to three genres, as Netflix lists them, or null. */
     public String genreLine() {
         return genres.isEmpty() ? null : String.join(", ", genres.subList(0, Math.min(3, genres.size())));
+    }
+
+    /** First YouTube trailer ID from Cinemeta/addon meta, or null when none. */
+    public String trailerId() { return trailers.isEmpty() ? null : trailers.get(0); }
+
+    /** Up to max unique people (directors first, then cast), for clickable search chips. */
+    public List<String> people(int max) {
+        List<String> out = new ArrayList<>();
+        for (String d : director) { if (out.size() >= max) break; if (!out.contains(d)) out.add(d); }
+        for (String c : cast) { if (out.size() >= max) break; if (!out.contains(c)) out.add(c); }
+        return out;
+    }
+
+    private static void addStrings(JSONObject o, String key, List<String> out) {
+        JSONArray a = o.optJSONArray(key);
+        if (a != null) {
+            for (int i = 0; i < a.length(); i++) {
+                String x = a.optString(i, "").trim();
+                if (!x.isEmpty() && !out.contains(x)) out.add(x);
+            }
+            return;
+        }
+        String single = str(o, key);
+        if (single != null) {
+            for (String part : single.split(",")) {
+                String x = part.trim();
+                if (!x.isEmpty() && !out.contains(x)) out.add(x);
+            }
+        }
     }
 
     public boolean imdb() { return id != null && id.matches("tt\\d+"); }

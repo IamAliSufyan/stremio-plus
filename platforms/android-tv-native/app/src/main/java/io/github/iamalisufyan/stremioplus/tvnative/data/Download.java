@@ -11,6 +11,8 @@ import java.util.Map;
 /** One download: what it is, where it comes from, and how far it got. Saved between runs as JSON. */
 public final class Download {
     public static final String QUEUED = "queued", RUNNING = "running", PAUSED = "paused", DONE = "done", FAILED = "failed";
+    /** Its streaming server or its drive is away (both go when the TV sleeps): carries on once they are back. */
+    public static final String WAITING = "waiting";
 
     public final String id, metaId, type, videoId, name, poster;
     /** For an episode, "S01E03"; null for a movie. */
@@ -22,7 +24,7 @@ public final class Download {
     public String url, status = QUEUED, file, error;
     public long total, downloaded;
     // Not saved.
-    public long speed;
+    public long speed, smoothSpeed;
 
     public Download(String id, String metaId, String type, String videoId, String name, String label, String poster,
                     String url, Map<String, String> headers, String createUrl, JSONObject createBody) {
@@ -35,6 +37,9 @@ public final class Download {
     public String title() { return label == null ? name : name + " · " + label; }
 
     public boolean active() { return QUEUED.equals(status) || RUNNING.equals(status); }
+
+    /** Failed before any of the video arrived (the source refused it, for example). */
+    public boolean neverStarted() { return FAILED.equals(status) && downloaded == 0; }
 
     public static String episodeLabel(int season, int episode) {
         return String.format(Locale.US, "S%02dE%02d", season, episode);
@@ -77,6 +82,12 @@ public final class Download {
         if (mb >= 1) return String.format(Locale.US, "%.1f MB", mb);
         return String.format(Locale.US, "%.0f KB", kb);
     }
+
+    /** How much of the file is good: the app can stop between two saves, and then the file is longer than what was noted. */
+    public static long have(long noted, long fileLength) { return Math.max(0, Math.min(noted, fileLength)); }
+
+    /** The streaming server this torrent goes through ("http://127.0.0.1:11470/"); null for a direct link. */
+    public String server() { return createUrl == null ? null : createUrl.replaceFirst("^(https?://[^/]+/).*$", "$1"); }
 
     /** Where to carry on writing: only after a 206 (the rest of the file); a 200 is the whole file again. */
     public static long resumeFrom(int httpCode, long have) { return httpCode == 206 ? have : 0; }

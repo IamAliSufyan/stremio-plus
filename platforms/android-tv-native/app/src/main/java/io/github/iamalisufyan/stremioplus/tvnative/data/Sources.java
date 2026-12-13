@@ -79,6 +79,52 @@ public final class Sources {
         return list;
     }
 
+    /** Unique season numbers in watching order: season 1 first, specials (0) last. */
+    public static List<Integer> seasons(MetaItem meta) {
+        List<Integer> out = new ArrayList<>();
+        if (meta == null) return out;
+        for (Video v : episodes(meta)) if (!out.contains(v.season)) out.add(v.season);
+        return out;
+    }
+
+    /** The season Episodes opens on: nextEpisode's season, else the first season, else 1. */
+    public static int initialSeason(MetaItem meta, LibraryItem item) {
+        Video next = nextEpisode(meta, item);
+        if (next != null) return next.season;
+        List<Integer> s = seasons(meta);
+        return s.isEmpty() ? 1 : s.get(0);
+    }
+
+    /** Index of the first episode in seasonEpisodes not in watchedIds, or -1 if all watched or empty. */
+    public static int firstUnwatched(List<Video> seasonEpisodes, java.util.Set<String> watchedIds) {
+        if (seasonEpisodes == null || seasonEpisodes.isEmpty()) return -1;
+        for (int i = 0; i < seasonEpisodes.size(); i++) {
+            Video v = seasonEpisodes.get(i);
+            if (v != null && (watchedIds == null || !watchedIds.contains(v.id))) return i;
+        }
+        return -1;
+    }
+
+    private static final String[] MONTHS = {
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+    };
+
+    /** Locale-independent human date ("2011-12-11T00:00:00.000Z" -> "Dec 11, 2011"); null when empty. */
+    public static String formatDate(String iso) {
+        if (iso == null) return null;
+        String s = iso.trim();
+        if (s.length() < 10) return s.isEmpty() ? null : s;
+        if (s.charAt(4) == '-' && s.charAt(7) == '-') {
+            try {
+                int y = Integer.parseInt(s.substring(0, 4));
+                int m = Integer.parseInt(s.substring(5, 7));
+                int d = Integer.parseInt(s.substring(8, 10));
+                if (m >= 1 && m <= 12 && d >= 1 && d <= 31) return MONTHS[m - 1] + " " + d + ", " + y;
+            } catch (NumberFormatException ignored) { }
+        }
+        return s.substring(0, 10);
+    }
+
     /** The episode Play starts: the one in progress, else the one after the last watched, else the first. */
     public static Video nextEpisode(MetaItem meta, LibraryItem item) {
         List<Video> list = episodes(meta);

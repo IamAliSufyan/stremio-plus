@@ -32,7 +32,8 @@ public final class TimeBar extends View {
         r.set(0, top, w, top + bar);
         c.drawRoundRect(r, rad, rad, back);
         if (duration <= 0) return;
-        float b = w * Math.min(1f, buffered / (float) duration), p = w * Math.min(1f, position / (float) duration);
+        float b = w * Math.min(1f, buffered / (float) duration);
+        float p = h / 2 + (w - h) * Math.min(1f, position / (float) duration);      // the knob stays whole at both ends
         r.set(0, top, b, top + bar);
         c.drawRoundRect(r, rad, rad, loaded);
         r.set(0, top, p, top + bar);

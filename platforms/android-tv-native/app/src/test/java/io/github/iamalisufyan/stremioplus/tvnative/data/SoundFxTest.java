@@ -67,4 +67,13 @@ public class SoundFxTest {
         assertTrue("quiet raised: " + quietOut, quietOut > 0.06);
         assertTrue("gap shrinks from 45x to under 8x", loudOut / quietOut < 8);
     }
+
+    @Test public void delayScalesWithPlaybackSpeed() {
+        SoundFx fx = new SoundFx(48000, 2);
+        fx.setSpeed(2f);
+        fx.setDelayMs(10);                               // 960 PCM frames -> 10 ms wall-clock at 2x
+        short[] out = fx.process(tone(100, 2, 0.5), 100);
+        assertEquals((960 + 100) * 2, out.length);
+        assertEquals(10, fx.delayMs());
+    }
 }

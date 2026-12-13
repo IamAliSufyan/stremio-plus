@@ -13,7 +13,8 @@ public final class SoundFx {
     private final int rate, channels;
     private final float attack, release;
     public volatile boolean night, voice;
-    private int delayFrames, pending;           // pending: + frames of silence to add, - frames to drop
+    private int delayMsRequested, delayFrames, pending; // pending: + frames of silence to add, - frames to drop
+    private float speed = 1f;
     private float env;
 
     public SoundFx(int sampleRate, int channels) {
@@ -24,12 +25,25 @@ public final class SoundFx {
     }
 
     public synchronized void setDelayMs(int ms) {
-        int frames = (int) ((long) ms * rate / 1000);
+        delayMsRequested = ms;
+        updateDelayFrames();
+    }
+
+    /** Scales delay frames so SonicAudioProcessor (downstream) preserves the wall-clock delay at any speed. */
+    public synchronized void setSpeed(float s) {
+        float clamped = s > 0.1f ? s : 1f;
+        if (Math.abs(clamped - speed) < 0.001f) return;
+        speed = clamped;
+        updateDelayFrames();
+    }
+
+    private void updateDelayFrames() {
+        int frames = (int) Math.round(delayMsRequested * rate * (double) speed / 1000.0);
         pending += frames - delayFrames;
         delayFrames = frames;
     }
 
-    public synchronized int delayMs() { return (int) Math.round(delayFrames * 1000.0 / rate); }
+    public synchronized int delayMs() { return delayMsRequested; }
 
     /** After a seek the player throws away what was queued, so the delay is applied again. */
     public synchronized void flush() { pending = delayFrames; env = 0; }

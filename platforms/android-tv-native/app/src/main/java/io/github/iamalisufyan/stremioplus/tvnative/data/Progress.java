@@ -63,7 +63,7 @@ public final class Progress {
         return o;
     }
 
-    private static JSONObject emptyState() throws JSONException {
+    static JSONObject emptyState() throws JSONException {
         return new JSONObject().put("lastWatched", JSONObject.NULL).put("timeWatched", 0).put("timeOffset", 0)
             .put("overallTimeWatched", 0).put("timesWatched", 0).put("flaggedWatched", 0).put("duration", 0)
             .put("video_id", JSONObject.NULL).put("watched", JSONObject.NULL).put("noNotif", false);
