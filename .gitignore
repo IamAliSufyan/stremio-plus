@@ -26,3 +26,13 @@ platforms/ios/README.md
 platforms/ios/*.xcodeproj/
 platforms/ios/build/
 platforms/ios/Vendor/
+# Design docs and plans for work in progress (local only)
+docs/superpowers/
+.superpowers/
+
+# Gradle cache of the native TV app
+platforms/android-tv-native/.gradle/
+GOAL.md
+IMPOSSIBLE.md
+# Screenshots of other apps captured for design study (scripts/capture-reference.sh)
+reference/

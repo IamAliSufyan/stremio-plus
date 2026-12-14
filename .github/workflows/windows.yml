@@ -1,0 +1,37 @@
+# Windows checks on GitHub's own Windows machine. Start it by hand:
+# Actions tab → "Windows checks" → Run workflow. (Free on this public repo.)
+name: Windows checks
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # The helper and page scripts are shared by every platform: they must at least parse on Windows.
+      - name: Check shared JavaScript parses
+        shell: bash
+        run: |
+          for f in helper/server.js helper/platform/*.js web/*.js; do
+            node --check "$f"
+          done
+
+      # The Windows app's build goes in platforms/windows/ (see CLAUDE.md). Until it exists, this step only reports that.
+      - name: Build Windows app (when platforms/windows exists)
+        shell: pwsh
+        run: |
+          if (Test-Path platforms/windows/build.ps1) {
+            ./platforms/windows/build.ps1
+          } else {
+            Write-Host "platforms/windows/build.ps1 not there yet: nothing to build."
+          }
