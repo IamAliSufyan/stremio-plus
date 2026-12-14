@@ -249,6 +249,10 @@ The page scripts in `web/` are shared by every platform: they add the badges, so
 
 The Android TV and iPhone apps include [mpv](https://mpv.io) and [FFmpeg](https://ffmpeg.org) (LGPL builds: [libmpv for Android](https://github.com/jarnedemeulemeester/libmpv-android) and [MPVKit](https://github.com/mpvkit/MPVKit)), and the iPhone app [nodejs-mobile](https://github.com/nodejs-mobile/nodejs-mobile) (MIT). Their source code and licenses are at those links. Stremio's streaming server is downloaded from Stremio, not included.
 
+## Related project
+
+[Velocine](https://github.com/IamAliSufyan/velocine) is a separate, native Android TV app for your Stremio account, built to stay fast on TVs with little memory.
+
 ## Disclaimer
 
 Stremio Plus is an unofficial, community-made mod. Not affiliated with, endorsed by, or connected to Stremio or IMDb. "Stremio" and "IMDb" are trademarks of their respective owners. This project doesn't provide, host, find or link to any media content. It only makes Stremio's own features easier to use, with the addons you set up yourself. Movie posters in the screenshots and demo video belong to their respective owners and appear only to show how the Stremio interface looks.
